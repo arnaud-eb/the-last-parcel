@@ -207,7 +207,7 @@ html, body {
 
 /* ---------- Touch controls ---------- */
 .touch { display: none; }
-@media (pointer: coarse) { .touch { display: block; } .keys-hint { display: none; } }
+@media (pointer: coarse) { .touch { display: block; } .controls-hint, .prompt .kb-only { display: none; } }
 
 .touch-zone.steer {
   position: absolute;
@@ -259,15 +259,73 @@ html, body {
 .pedal.brake { width: 84px; height: 84px; background: rgba(150, 30, 24, 0.5); }
 .pedal.on { filter: brightness(1.5); transform: scale(0.96); }
 
-.keys-hint {
+.controls-hint {
   position: absolute;
-  bottom: calc(14px + var(--sab));
   left: 50%;
+  bottom: calc(14px + var(--sab));
   transform: translateX(-50%);
-  font-size: 12px;
-  color: var(--ink-dim);
-  padding: 6px 12px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 16px;
+  border-radius: 16px;
+  background: var(--panel);
+  border: 1px solid var(--panel-edge);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  transition: opacity 0.6s, padding 0.3s;
 }
+.controls-hint.compact { opacity: 0.55; padding: 6px 12px; gap: 12px; }
+.controls-hint.compact:hover { opacity: 1; }
+.ch-group { display: flex; align-items: center; gap: 8px; }
+.ch-label { display: flex; flex-direction: column; line-height: 1.15; }
+.ch-label b { font-size: 13px; font-weight: 800; color: var(--ink); }
+.ch-label small { font-size: 10.5px; color: var(--ink-dim); }
+.ch-sep { width: 1px; align-self: stretch; background: var(--panel-edge); }
+.arrows { display: grid; grid-template-columns: repeat(3, 26px); grid-template-rows: repeat(2, 26px); gap: 3px; }
+/* Keycaps: a raised key with a darker base, pressed down and amber while held. */
+.kc {
+  display: inline-grid;
+  place-items: center;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 7px;
+  font: 800 12px/1 var(--font);
+  color: var(--ink);
+  background: linear-gradient(180deg, #34406a, #232c4d);
+  border: 1px solid rgba(255, 244, 226, 0.22);
+  box-shadow: 0 3px 0 #0b1023, inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  transition: transform 0.06s, box-shadow 0.06s, background 0.1s;
+}
+.kc.wide { min-width: 40px; }
+.kc.on {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #0b1023, 0 0 14px rgba(255, 181, 71, 0.6);
+  background: linear-gradient(180deg, #ffc163, #f08a24);
+  color: #2a1404;
+}
+.prompt {
+  position: absolute;
+  left: 50%;
+  /* Above the van in the chase view, below the target card. */
+  bottom: calc(56% + var(--sab));
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 16px;
+  border-radius: 999px;
+  background: rgba(10, 17, 38, 0.72);
+  border: 1px solid rgba(255, 181, 71, 0.55);
+  font: 800 15px var(--font);
+  color: var(--ink);
+  box-shadow: 0 0 24px rgba(255, 170, 60, 0.35);
+  animation: prompt-in 0.25s ease-out;
+  pointer-events: none;
+}
+@keyframes prompt-in { from { opacity: 0; transform: translate(-50%, 6px); } to { opacity: 1; transform: translateX(-50%); } }
+.kb-only { display: contents; }
 
 /* ---------- Overlays ---------- */
 .overlay {

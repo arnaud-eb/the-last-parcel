@@ -240,7 +240,7 @@ function addBridge(walls: GeoBuilder, roofs: GeoBuilder): void {
 
   // Abutment piers down to the valley floor at both ends.
   for (const s of [-1, 1]) box(walls, roofs, P, 0, s * (span / 2 + 2), hw, 4, VALLEY_Y - 1, -1.4, SANDSTONE, 0.31, true);
-  // The deck's parapets are breakable: see BridgeRails (world/bridgeRail.ts).
+  // The deck's parapets are breakable: see BreakableWalls (world/breakableWalls.ts).
 }
 
 /** Low stone walls along cliff-edge streets and the Constitution / Bock viewpoints. */

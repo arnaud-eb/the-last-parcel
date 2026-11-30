@@ -317,26 +317,69 @@ test('rolling gently against the parapet does not break it', async ({ page }) =>
   expect(r.van.y).toBeGreaterThan(-1);
 });
 
-test('no invisible walls: driving off the Pétrusse rim falls into the valley and comes back where it left', async ({ page }) => {
+test('the cliff-top wall stops a slow van, and breaks when hit hard: the van falls and comes back where it left', async ({ page }) => {
   await openGame(page);
   const r = await page.evaluate(() => {
     const g = window.__game;
     g.start();
-    const events: string[] = [];
-    g.app.on((e) => events.push(e.type + ((e as { reason?: string }).reason ? ':' + (e as { reason?: string }).reason : '')));
-    // West of the bridge head, heading south over the edge (no parapet here).
-    g.teleport(-20, 48, 0);
-    g.step(4, { throttle: 1 });
-    let minY = 99;
-    for (let i = 0; i < 24; i++) {
-      g.step(0.25);
-      minY = Math.min(minY, g.state.van.y);
-    }
-    return { minY, events, van: g.state.van };
+    const run = (x0: number, z0: number, heading: number, swerve: number) => {
+      const events: string[] = [];
+      const off = g.app.on((e) => events.push(e.type + ((e as { reason?: string }).reason ? ':' + (e as { reason?: string }).reason : '')));
+      // West of the bridge head, heading south toward the Pétrusse rim (z ≈ 59).
+      g.teleport(x0, z0, heading);
+      g.step(swerve ? 3.5 : 4, { throttle: 1 });
+      if (swerve) g.step(swerve, { throttle: 1, steer: 1 });
+      let minY = 99;
+      for (let i = 0; i < 24; i++) {
+        g.step(0.25);
+        minY = Math.min(minY, g.state.van.y);
+      }
+      off();
+      return { minY, events, van: g.state.van };
+    };
+    const slow = run(-20, 55, 0, 0);
+    g.restart();
+    g.start();
+    // A 19 m run-up: about 8 m/s at the wall.
+    const fast = run(-20, 40, 0, 0);
+    return { slow, fast };
   });
-  expect(r.minY).toBeLessThan(-25);
-  expect(r.events).toContain('recovered:fall');
-  // Back up top, near where it went over, not down in the valley.
-  expect(r.van.y).toBeGreaterThan(-1);
-  expect(Math.hypot(r.van.x + 20, r.van.z - 48)).toBeLessThan(20);
+  expect(r.slow.minY).toBeGreaterThan(-1);
+  expect(r.slow.events).not.toContain('parapetBroken');
+  expect(r.fast.events).toContain('parapetBroken');
+  expect(r.fast.minY).toBeLessThan(-25);
+  expect(r.fast.events).toContain('recovered:fall');
+  // Back up top near where it went over, not down in the valley.
+  expect(r.fast.van.y).toBeGreaterThan(-1);
+  expect(Math.hypot(r.fast.van.x + 20, r.fast.van.z - 55)).toBeLessThan(20);
+});
+
+test('rolling through a ring without stopping shows the "stop here" prompt', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => {
+    const g = window.__game;
+    g.start();
+    const p = g.parcels.find((q) => q.id === g.targetId)!;
+    g.teleport(p.zone.x, p.zone.z + 10, Math.PI);
+  });
+  let shown = false;
+  for (let i = 0; i < 40 && !shown; i++) {
+    await page.evaluate(() => window.__game.step(1 / 15, { throttle: 1 }));
+    await frames(page, 1);
+    shown = await page.getByTestId('stop-prompt').isVisible();
+  }
+  expect(shown).toBe(true);
+});
+
+test('desktop shows the controls as keycaps that light up while held', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'keyboard is desktop only');
+  await page.addInitScript(() => localStorage.clear());
+  await openGame(page);
+  await page.evaluate(() => window.__game.start());
+  const hint = page.getByTestId('controls-hint');
+  await expect(hint).toContainText('Drive');
+  await page.keyboard.down('ArrowUp');
+  await expect(hint.locator('.kc.on')).toHaveCount(1);
+  await page.keyboard.up('ArrowUp');
+  await expect(hint.locator('.kc.on')).toHaveCount(0);
 });

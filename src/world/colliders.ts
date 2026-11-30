@@ -48,7 +48,7 @@ export function buildColliders(R: Rapier, world: RAPIER.World, layout: Layout): 
     const len = Math.hypot(bx - ax, bz - az);
     const rot = Math.atan2(bx - ax, bz - az);
     add(R.ColliderDesc.cuboid(r.halfWidth + 0.7, 0.7, len / 2 + 2).setTranslation((ax + bx) / 2, ay - 0.7, (az + bz) / 2).setRotation(yawQuat(rot)));
-    // The parapets are breakable and own their colliders (BridgeRails).
+    // The parapets are breakable and own their colliders (BreakableWalls).
   }
 
   for (const w of parapetSegments()) {

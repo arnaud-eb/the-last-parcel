@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { Game, type GameEvent } from './core/game';
+import { STOP_SPEED, isInZone } from './core/handover';
 import { PARCEL_COLOR, type Parcel } from './core/parcels';
 import { createRenderer, type Backend } from './render/renderer';
 import { AdaptiveQuality, type QualitySetting } from './render/quality';
@@ -11,7 +12,7 @@ import { WorldView } from './render/world';
 import { ChaseCamera } from './render/chaseCamera';
 import { DeliveryZoneView } from './render/deliveryZone';
 import { TyreTracks } from './render/tyreTracks';
-import { BridgeRails } from './world/bridgeRail';
+import { BreakableWalls } from './world/breakableWalls';
 import { CAMERA_PRESETS, type CameraPresetName } from './render/cameraPresets';
 import { loadRapier, type Rapier } from './vehicle/rapier';
 import { VanPhysics } from './vehicle/van';
@@ -45,6 +46,8 @@ export type HudSnapshot = {
   parcelsTotal: number;
   score: number;
   handover: number;
+  /** In a parcel's ring but still rolling too fast to hand over. */
+  rollingInRing: boolean;
   target: { id: string; type: Parcel['type']; address: string; dist: number; x: number; y: number; onScreen: boolean; angle: number } | null;
   debug: { fps: number; drawCalls: number; triangles: number; tier: string; scale: number; backend: Backend };
 };
@@ -68,7 +71,7 @@ export class App {
   private readonly vanMesh = new VanMesh();
   private readonly zone = new DeliveryZoneView();
   private readonly tracks = new TyreTracks();
-  private readonly rails: BridgeRails;
+  private readonly rails: BreakableWalls;
   /** Height of the ground under the van when it last had wheels down (detects a big fall). */
   private groundY = 0;
   private landedFor = 0;
@@ -119,7 +122,7 @@ export class App {
     });
     this.van.loadKg = this.game.loadKg;
     this.chase = new ChaseCamera(this.camera, R, physics);
-    this.rails = new BridgeRails(R, physics);
+    this.rails = new BreakableWalls(R, physics);
     this.scene.add(this.rails.group);
 
     this.snow = new Snow(this.quality.settings.snowCount);
@@ -418,6 +421,10 @@ export class App {
       parcelsTotal: g.parcels.length,
       score: g.score,
       handover: g.handover.progress,
+      rollingInRing:
+        g.phase === 'driving' &&
+        Math.abs(this.van.speed) >= STOP_SPEED &&
+        g.remaining.some((p) => isInZone(p.stop.zone, this.van.body.translation().x, this.van.body.translation().z)),
       target: t,
       debug: {
         fps: Math.round(this.fps),

@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { attribute, float, smoothstep, uv, vec3, vec4 } from 'three/tsl';
+import { attribute, float, mix, smoothstep, uv, vec3, vec4 } from 'three/tsl';
 import { U } from './materials';
 
 type N = any;
@@ -31,12 +31,16 @@ export class TyreTracks {
     geo.setAttribute('aBorn', this.born);
     const mat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     const age = (U.time as N).sub(attribute('aBorn', 'float') as N);
-    // Tread: faint bars across the mark; edges soft.
+    // A rut: dark packed groove with tread bars, and snow pushed up into pale ridges on both
+    // edges, so it reads on dark wet cobbles as well as on snow.
     const p = uv() as N;
-    const edge = smoothstep(0.0, 0.2, p.x).mul(smoothstep(1.0, 0.8, p.x));
-    const tread = float(0.75).add(float(0.25).mul(smoothstep(0.3, 0.7, p.y.mul(6).fract())));
-    const alpha = edge.mul(tread).mul(smoothstep(FADE, 0, age)).mul(0.42);
-    mat.colorNode = vec4(vec3(0.035, 0.04, 0.055), alpha);
+    const across = p.x.sub(0.5).abs().mul(2); // 0 centre → 1 edge
+    const groove = smoothstep(0.62, 0.45, across);
+    const ridge = smoothstep(0.5, 0.72, across).mul(smoothstep(1.0, 0.86, across));
+    const tread = float(0.7).add(float(0.3).mul(smoothstep(0.3, 0.7, p.y.mul(7).fract())));
+    const life = smoothstep(FADE, 0, age);
+    const col = mix(vec3(0.02, 0.025, 0.035), vec3(0.42, 0.47, 0.58), ridge);
+    mat.colorNode = vec4(col, groove.mul(tread).mul(0.62).add(ridge.mul(0.28)).mul(life));
     this.mesh = new THREE.InstancedMesh(geo, mat, n);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 1;
@@ -70,7 +74,7 @@ export class TyreTracks {
       const i = this.next;
       this.next = (this.next + 1) % (PER_WHEEL * 2);
       this.q.setFromAxisAngle(this.up, Math.atan2(dx, dz));
-      this.m.compose(new THREE.Vector3((c.x + prev.x) / 2, (c.y + prev.y) / 2 + 0.025, (c.z + prev.z) / 2), this.q, new THREE.Vector3(0.24, 1, d + 0.04));
+      this.m.compose(new THREE.Vector3((c.x + prev.x) / 2, (c.y + prev.y) / 2 + 0.025, (c.z + prev.z) / 2), this.q, new THREE.Vector3(0.36, 1, d + 0.04));
       this.mesh.setMatrixAt(i, this.m);
       this.born.setX(i, time);
       prev.set(c.x, c.y, c.z);

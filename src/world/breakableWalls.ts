@@ -1,8 +1,10 @@
 /**
- * Pont Adolphe's parapets, breakable. Drive into one fast enough and the stone
- * gives way: the segment disappears, blocks tumble into the Pétrusse and the
- * van goes over (the app then puts it back on the road). Slower, the parapet
- * holds like a wall. Each 6 m segment is its own collider and instance.
+ * Breakable stone walls: Pont Adolphe's parapets and the low walls along the
+ * cliff tops of the Pétrusse and the Alzette (wherever no street parapet
+ * already stands). Drive into one fast enough and the stone gives way: the
+ * segment disappears, blocks tumble into the valley and the van goes over (the
+ * app then puts it back on the street it left). Slower, the wall holds.
+ * Each 6 m segment is its own collider and instance; one draw for all of them.
  */
 import * as THREE from 'three/webgpu';
 import type RAPIER from '@dimforge/rapier3d-compat';
@@ -10,9 +12,13 @@ import type { Rapier } from '../vehicle/rapier';
 import { createRng, type Rng } from '../core/rng';
 import { GeoBuilder } from './geo';
 import { ROADS, VALLEYS } from './town';
+import { parapetSegments } from './parapets';
+import { onRoad } from './roads';
+import { terrainHeight } from './terrain';
 import { propMaterial } from '../render/materials';
 
-export type RailSegment = { x: number; z: number; len: number; y: number };
+/** Centre, ground height, length and direction (rot 0 = length along Z, π/2 = along X). */
+export type RailSegment = { x: number; z: number; len: number; y: number; rot: number };
 
 /** Speed toward the parapet (m/s) above which it breaks instead of stopping the van. */
 export const BREAK_SPEED = 6.5;
@@ -35,17 +41,46 @@ export function railSegments(): RailSegment[] {
   for (const s of [-1, 1]) {
     for (let z = -plen / 2; z < plen / 2 - 1e-6; z += 6) {
       const z1 = Math.min(plen / 2, z + 6);
-      out.push({ x: ax + s * off, z: pz + (z + z1) / 2, len: z1 - z, y: ay });
+      out.push({ x: ax + s * off, z: pz + (z + z1) / 2, len: z1 - z, y: ay, rot: 0 });
     }
   }
   return out;
 }
 
+function distToSegment(x: number, z: number, ax: number, az: number, bx: number, bz: number): number {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+  return Math.hypot(x - ax - dx * t, z - az - dz * t);
+}
+
+/**
+ * Low walls along the cliff tops: the Pétrusse rims either side of the bridge and the
+ * Alzette rim north of the switchbacks. Not where a street parapet already stands, nor
+ * across a street.
+ */
+export function rimSegments(): RailSegment[] {
+  const p = VALLEYS.petrusse;
+  const a = VALLEYS.alzette;
+  const parapets = parapetSegments();
+  const out: RailSegment[] = [];
+  const add = (x: number, z: number, rot: number) => {
+    if (parapets.some((w) => distToSegment(x, z, w.ax, w.az, w.bx, w.bz) < 3.5)) return;
+    if (onRoad(x, z, 1)) return;
+    out.push({ x, z, len: 6, y: terrainHeight(x, z), rot });
+  };
+  for (const z of [p.zNorth - 0.6, p.zSouth + 0.6]) {
+    for (let x = p.xWest + 9; x < a.xRim - 3; x += 6) if (Math.abs(x) > 9) add(x, z, Math.PI / 2);
+  }
+  for (let z = a.zNorth + 9; z < -30; z += 6) add(a.xRim - 0.6, z, 0);
+  return out;
+}
+
 type Debris = { body: RAPIER.RigidBody; age: number };
 
-export class BridgeRails {
+export class BreakableWalls {
   readonly group = new THREE.Group();
-  private readonly segs = railSegments();
+  private readonly segs = [...railSegments(), ...rimSegments()];
   private readonly colliders: (RAPIER.Collider | null)[] = [];
   private readonly mesh: THREE.InstancedMesh;
   private readonly debrisMesh: THREE.InstancedMesh;
@@ -63,7 +98,7 @@ export class BridgeRails {
     g.merge(new THREE.BoxGeometry(0.4, H, 1), new THREE.Matrix4().makeTranslation(0, H / 2, 0), [0.66, 0.56, 0.4]);
     g.merge(new THREE.BoxGeometry(0.46, 0.08, 1), new THREE.Matrix4().makeTranslation(0, H + 0.04, 0), [0.85, 0.9, 1.0]);
     this.mesh = new THREE.InstancedMesh(g.build(), propMaterial(0.8), this.segs.length);
-    this.mesh.name = 'bridge-parapets';
+    this.mesh.name = 'breakable-walls';
     const d = new GeoBuilder();
     d.merge(new THREE.BoxGeometry(0.34, 0.3, 0.6), new THREE.Matrix4(), [0.62, 0.53, 0.38]);
     this.debrisMesh = new THREE.InstancedMesh(d.build(), propMaterial(0.85), DEBRIS_MAX);
@@ -85,10 +120,14 @@ export class BridgeRails {
     this.segs.forEach((s, i) => {
       this.colliders.push(
         this.world.createCollider(
-          this.R.ColliderDesc.cuboid(0.2, 0.6, s.len / 2).setTranslation(s.x, s.y + 0.5, s.z).setCollisionGroups((0x0001 << 16) | 0xffff).setFriction(0.6),
+          this.R.ColliderDesc.cuboid(0.2, 0.6, s.len / 2)
+            .setTranslation(s.x, s.y + 0.5, s.z)
+            .setRotation({ x: 0, y: Math.sin(s.rot / 2), z: 0, w: Math.cos(s.rot / 2) })
+            .setCollisionGroups((0x0001 << 16) | 0xffff)
+            .setFriction(0.6),
         ),
       );
-      this.mesh.setMatrixAt(i, this.m.makeScale(1, 1, s.len).setPosition(s.x, s.y, s.z));
+      this.mesh.setMatrixAt(i, this.m.makeRotationY(s.rot).scale(this.p.set(1, 1, s.len)).setPosition(s.x, s.y, s.z));
     });
     this.mesh.instanceMatrix.needsUpdate = true;
     this.mesh.computeBoundingSphere();
@@ -103,9 +142,16 @@ export class BridgeRails {
     let broke = false;
     this.segs.forEach((s, i) => {
       if (!this.colliders[i]) return;
-      if (Math.abs(van.z - s.z) > s.len / 2 + 1.2 || Math.abs(van.y - s.y) > 3) return;
-      const toward = Math.sign(s.x - van.x) * van.vx;
-      if (Math.abs(van.x - s.x) < 2.7 && toward > BREAK_SPEED) {
+      const dx = van.x - s.x;
+      const dz = van.z - s.z;
+      if (dx * dx + dz * dz > 100 || Math.abs(van.y - s.y) > 3) return;
+      // Segment frame: length along (sin rot, cos rot), normal along (cos rot, -sin rot).
+      const nx = Math.cos(s.rot);
+      const nz = -Math.sin(s.rot);
+      const along = dx * Math.sin(s.rot) + dz * Math.cos(s.rot);
+      const lateral = dx * nx + dz * nz;
+      const toward = -Math.sign(lateral) * (van.vx * nx + van.vz * nz);
+      if (Math.abs(along) < s.len / 2 + 1.2 && Math.abs(lateral) < 2.7 && toward > BREAK_SPEED) {
         this.breakSegment(i, van);
         broke = true;
       }
@@ -131,8 +177,8 @@ export class BridgeRails {
       if (this.debris.length >= DEBRIS_MAX) this.world.removeRigidBody(this.debris.shift()!.body);
       const body = this.world.createRigidBody(
         this.R.RigidBodyDesc.dynamic()
-          .setTranslation(s.x + r.range(-0.2, 0.2), s.y + r.range(0.2, 0.9), s.z + r.range(-s.len / 2, s.len / 2))
-          .setLinvel(van.vx * r.range(0.4, 0.8), r.range(1, 3.5), van.vz * r.range(0.3, 0.7) + r.range(-1.5, 1.5))
+          .setTranslation(s.x + Math.sin(s.rot) * r.range(-s.len / 2, s.len / 2), s.y + r.range(0.2, 0.9), s.z + Math.cos(s.rot) * r.range(-s.len / 2, s.len / 2))
+          .setLinvel(van.vx * r.range(0.4, 0.8) + r.range(-1, 1), r.range(1, 3.5), van.vz * r.range(0.4, 0.8) + r.range(-1, 1))
           .setAngvel({ x: r.range(-4, 4), y: r.range(-4, 4), z: r.range(-4, 4) }),
       );
       this.world.createCollider(this.R.ColliderDesc.cuboid(0.17, 0.15, 0.3).setDensity(1800).setCollisionGroups(DEBRIS_GROUPS), body);

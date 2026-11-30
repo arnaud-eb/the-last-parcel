@@ -8,6 +8,7 @@ import { ParcelIcon } from './ParcelIcon';
 import { Rules } from './Rules';
 import { canFullscreen, enterFullscreen, isFullscreen, isIOS, isStandalone, toggleFullscreen } from './device';
 import { Tally } from './Tally';
+import { ControlsHint } from './ControlsHint';
 
 const RULES_SEEN = 'tlp.rulesSeen';
 const rulesSeen = () => {
@@ -192,7 +193,13 @@ function Ui({ app, debug }: { app: App; debug: boolean }) {
       </div>
 
       <TouchControls app={app} />
-      {hud.phase === 'driving' && <div class="panel keys-hint">↑ or W: go · ↓ or S: brake, then reverse · ← → or A D: steer · Tab: change stop · R: back on the road</div>}
+      {hud.phase === 'driving' && <ControlsHint />}
+      {hud.rollingInRing && hud.handover < 0.02 && (
+        <div class="prompt" data-testid="stop-prompt">
+          <span class="kb-only"><kbd class="kc">↓</kbd></span>
+          <span>Stop here to deliver</span>
+        </div>
+      )}
 
       {hud.phase === 'ready' && !app.opts.test && !rules && (
         <div class="overlay">
