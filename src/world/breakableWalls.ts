@@ -65,12 +65,17 @@ export function rimSegments(): RailSegment[] {
   const parapets = parapetSegments();
   const out: RailSegment[] = [];
   const add = (x: number, z: number, rot: number) => {
-    if (parapets.some((w) => distToSegment(x, z, w.ax, w.az, w.bx, w.bz) < 3.5)) return;
-    if (onRoad(x, z, 1)) return;
+    // Only where a street parapet already stands right here, or across a carriageway.
+    if (parapets.some((w) => distToSegment(x, z, w.ax, w.az, w.bx, w.bz) < 1.2)) return;
+    if (onRoad(x, z, 0)) return;
     out.push({ x, z, len: 6, y: terrainHeight(x, z), rot });
   };
+  // Pétrusse rims: start right against the bridge parapets and run outward both ways, no gap.
+  const bridge = ROADS.find((r) => r.bridge)!;
+  const start = bridge.halfWidth + 0.7 + 3;
   for (const z of [p.zNorth - 0.6, p.zSouth + 0.6]) {
-    for (let x = p.xWest + 9; x < a.xRim - 3; x += 6) if (Math.abs(x) > 9) add(x, z, Math.PI / 2);
+    for (let x = start; x < a.xRim - 3; x += 6) add(x, z, Math.PI / 2);
+    for (let x = -start; x > p.xWest + 6; x -= 6) add(x, z, Math.PI / 2);
   }
   for (let z = a.zNorth + 9; z < -30; z += 6) add(a.xRim - 0.6, z, 0);
   return out;

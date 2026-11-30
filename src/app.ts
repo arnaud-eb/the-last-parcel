@@ -376,7 +376,13 @@ export class App {
   resize(force = false): void {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    if (force) this.renderer.setSize(w, Math.max(1, h - 1), false);
+    if (force) {
+      // A real size change, then back on the next frame: the same as turning the phone, which is
+      // what brings a blank iOS canvas back (setting the same size twice in one frame does nothing).
+      this.renderer.setSize(w, Math.max(1, h - 2), false);
+      requestAnimationFrame(() => this.resize());
+      return;
+    }
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();

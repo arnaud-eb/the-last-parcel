@@ -29,6 +29,8 @@ export function watchResume(app: App): void {
     // iOS settles the viewport a moment after showing the page.
     for (const ms of [50, 400]) setTimeout(() => app.resize(true), ms);
   };
+  // Also right after start-up: a reload on iOS can come up with a blank canvas too.
+  for (const ms of [120, 700, 1800]) setTimeout(() => app.resize(true), ms);
   document.addEventListener('visibilitychange', kick);
   window.addEventListener('pageshow', kick);
   window.addEventListener('focus', kick);

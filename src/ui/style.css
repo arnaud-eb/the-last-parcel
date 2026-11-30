@@ -207,7 +207,7 @@ html, body {
 
 /* ---------- Touch controls ---------- */
 .touch { display: none; }
-@media (pointer: coarse) { .touch { display: block; } .controls-hint, .prompt .kb-only { display: none; } }
+@media (pointer: coarse) { .touch { display: block; } }
 
 .touch-zone.steer {
   position: absolute;
@@ -326,6 +326,8 @@ html, body {
 }
 @keyframes prompt-in { from { opacity: 0; transform: translate(-50%, 6px); } to { opacity: 1; transform: translateX(-50%); } }
 .kb-only { display: contents; }
+/* After the rules above, so it wins: phones have on-screen controls, no keyboard hints. */
+@media (pointer: coarse) { .controls-hint, .prompt .kb-only { display: none; } }
 
 /* ---------- Overlays ---------- */
 .overlay {
@@ -456,7 +458,26 @@ html, body {
 .help { font-size: 22px; font-weight: 900; }
 .fs { font-size: 22px; }
 .hud-left { display: flex; gap: 8px; align-items: flex-start; }
-.card .tip { font-size: 12px; margin-top: 12px; }
+.ios-tip {
+  position: relative;
+  margin-top: 14px;
+  padding: 10px 30px 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--panel-edge);
+  text-align: left;
+  font-size: 12px;
+  color: var(--ink-dim);
+}
+.ios-tip > b { color: var(--ink); font-size: 13px; }
+.ios-tip p { margin: 4px 0; font-size: 12px; }
+.ios-tip ol { margin: 4px 0 0; padding-left: 18px; line-height: 1.45; }
+.ios-tip ol b { color: var(--ink); }
+.ios-tip .share-icon { display: inline-block; padding: 0 4px; border: 1px solid var(--ink-dim); border-radius: 4px; font-size: 11px; color: var(--ink); }
+.ios-tip .close {
+  position: absolute; top: 4px; right: 4px; width: 28px; height: 28px; border: 0; background: none;
+  color: var(--ink-dim); font: 700 18px var(--font); cursor: pointer;
+}
 .tally tr.best td { font-size: 12px; color: var(--ink-dim); font-weight: 600; padding-top: 0; }
 
 .rules-overlay { z-index: 5; }
@@ -544,6 +565,9 @@ html, body {
   .tally tfoot .big { font-size: 22px; }
   .tally .btn { min-height: 44px; margin-top: 6px; }
   .link { margin-top: 2px; min-height: 32px; padding: 4px 10px; font-size: 12px; }
+  .overlay > .card:not(.tally):not(.rules) { max-height: calc(100dvh - 24px - var(--sat) - var(--sab)); overflow-y: auto; }
+  .ios-tip { margin-top: 8px; padding: 6px 28px 6px 10px; }
+  .ios-tip p, .ios-tip ol { font-size: 11px; }
   .rules { padding: 10px 16px; max-height: calc(100dvh - 40px - var(--sat) - var(--sab)); }
   .rules h2 { font-size: 20px; }
   .rules h3 { margin: 8px 0 2px; font-size: 11px; }

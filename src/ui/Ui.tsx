@@ -61,6 +61,21 @@ function Ui({ app, debug }: { app: App; debug: boolean }) {
     else openRules('start');
   };
   const [fs, setFs] = useState(isFullscreen());
+  const [tipHidden, setTipHidden] = useState(() => {
+    try {
+      return localStorage.getItem('tlp.iosTipHidden') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const hideTip = () => {
+    setTipHidden(true);
+    try {
+      localStorage.setItem('tlp.iosTipHidden', '1');
+    } catch {
+      /* private mode */
+    }
+  };
   useEffect(() => {
     const onFs = () => setFs(isFullscreen());
     const onKey = (e: KeyboardEvent) => {
@@ -209,8 +224,17 @@ function Ui({ app, debug }: { app: App; debug: boolean }) {
             <p>The last courier van of the year. Every present must arrive before Christmas Eve dinner at 6pm.</p>
             <button class="btn" onClick={startShift}>Start shift</button>
             <button class="link" data-testid="how-to-play" onClick={() => openRules('resume')}>How to play</button>
-            {isIOS() && !isStandalone() && (
-              <p class="tip">To play full screen on iPhone: tap Share, then <b>Add to Home Screen</b>, and open the game from there.</p>
+            {isIOS() && !isStandalone() && !tipHidden && (
+              <div class="ios-tip" data-testid="ios-tip">
+                <button class="close" aria-label="Hide this tip" onClick={hideTip}>×</button>
+                <b>Play without Safari's bars</b>
+                <p>Safari on iPhone always shows its address bar. Add the game to your home screen and it opens full screen:</p>
+                <ol>
+                  <li>Tap the <b>Share</b> button <span class="share-icon" aria-hidden="true">⍐</span> (a square with an arrow pointing up).</li>
+                  <li>Choose <b>Add to Home Screen</b>, then <b>Add</b>.</li>
+                  <li>Open <b>Last Parcel</b> from its new icon on your home screen.</li>
+                </ol>
+              </div>
             )}
           </div>
         </div>

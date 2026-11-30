@@ -383,3 +383,12 @@ test('desktop shows the controls as keycaps that light up while held', async ({ 
   await page.keyboard.up('ArrowUp');
   await expect(hint.locator('.kc.on')).toHaveCount(0);
 });
+
+test('phones never show the keyboard strip (they have on-screen controls)', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'phone only');
+  await openGame(page);
+  await page.evaluate(() => window.__game.start());
+  await frames(page, 3);
+  await expect(page.getByTestId('controls-hint')).toBeHidden();
+  await expect(page.locator('.pedal.gas')).toBeVisible();
+});

@@ -175,7 +175,8 @@ function addBridge(walls: GeoBuilder, roofs: GeoBuilder): void {
   // Floodlit plain stone (aWall kind 1 = plain; aFacade.w 2 = floodlit).
   const ex = [1, 99, 0.31, 1, 0, -1, -1, 2];
   // Deck slab under the road.
-  box(walls, roofs, P, 0, 0, hw, len / 2 + 2, -1.4, -0.02, SANDSTONE, 0.31, true);
+  // Top kept 15 cm under the road: box() lays a snow cap 12 cm above its top, which would hide the road (and tyre tracks).
+  box(walls, roofs, P, 0, 0, hw, len / 2 + 2, -1.4, -0.15, SANDSTONE, 0.31, true);
 
   /** A stone arch from z0 to z1: `y(t)` is the intrados line, `thick` the ring depth, both faces and the soffit. */
   const arch = (za: number, zb: number, y: (t: number) => number, thick: number, steps: number, x0 = -hw, x1 = hw) => {
