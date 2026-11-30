@@ -316,3 +316,27 @@ test('rolling gently against the parapet does not break it', async ({ page }) =>
   expect(r.events).not.toContain('parapetBroken');
   expect(r.van.y).toBeGreaterThan(-1);
 });
+
+test('no invisible walls: driving off the Pétrusse rim falls into the valley and comes back where it left', async ({ page }) => {
+  await openGame(page);
+  const r = await page.evaluate(() => {
+    const g = window.__game;
+    g.start();
+    const events: string[] = [];
+    g.app.on((e) => events.push(e.type + ((e as { reason?: string }).reason ? ':' + (e as { reason?: string }).reason : '')));
+    // West of the bridge head, heading south over the edge (no parapet here).
+    g.teleport(-20, 48, 0);
+    g.step(4, { throttle: 1 });
+    let minY = 99;
+    for (let i = 0; i < 24; i++) {
+      g.step(0.25);
+      minY = Math.min(minY, g.state.van.y);
+    }
+    return { minY, events, van: g.state.van };
+  });
+  expect(r.minY).toBeLessThan(-25);
+  expect(r.events).toContain('recovered:fall');
+  // Back up top, near where it went over, not down in the valley.
+  expect(r.van.y).toBeGreaterThan(-1);
+  expect(Math.hypot(r.van.x + 20, r.van.z - 48)).toBeLessThan(20);
+});

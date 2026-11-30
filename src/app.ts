@@ -72,6 +72,8 @@ export class App {
   /** Height of the ground under the van when it last had wheels down (detects a big fall). */
   private groundY = 0;
   private landedFor = 0;
+  /** Last place the van was on a street with its wheels down: where a fall puts it back. */
+  private lastOnRoad: { x: number; y: number; z: number; heading: number } | null = null;
   private readonly chase: ChaseCamera;
   private readonly recovery = new RecoveryWatch();
   private snow: Snow;
@@ -172,6 +174,7 @@ export class App {
     this.van.loadKg = this.game.loadKg;
     this.rails.reset();
     this.groundY = this.van.body.translation().y;
+    this.lastOnRoad = null;
     this.chase.reset();
     this.recovery.reset();
   }
@@ -184,14 +187,16 @@ export class App {
     for (let i = 0; i < 20; i++) this.stepPhysics(FIXED_DT, true);
     this.groundY = this.van.body.translation().y;
     this.landedFor = 0;
+    this.lastOnRoad = null;
     this.chase.reset();
     this.recovery.reset();
   }
 
   /** Put a stuck or overturned van back on the nearest road, upright, facing its way. */
   recover(auto = false, reason: 'stuck' | 'fall' = 'stuck'): void {
-    const p = this.van.body.translation();
-    const r = recoveryPoint(p.x, p.y, p.z, this.van.heading);
+    // After a fall, back up to the street it left (no jumping down the cliff as a shortcut to Grund).
+    const from = reason === 'fall' && this.lastOnRoad ? this.lastOnRoad : { ...this.van.body.translation(), heading: this.van.heading };
+    const r = recoveryPoint(from.x, from.y, from.z, from.heading);
     this.van.teleport(r.x, r.z, r.heading, r.y);
     this.chase.reset();
     this.recovery.reset();
@@ -261,6 +266,9 @@ export class App {
       } else {
         this.groundY = y;
         this.landedFor = 0;
+        const p = this.van.body.translation();
+        const n = nearestRoad(p.x, p.z);
+        if (n && n.dist < n.seg.road.halfWidth + 2.5 && Math.abs(n.y - p.y) < 2) this.lastOnRoad = { x: p.x, y: p.y, z: p.z, heading: this.van.heading };
       }
     }
     const p = this.van.body.translation();

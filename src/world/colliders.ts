@@ -5,7 +5,7 @@ import { landmarkColliders } from './landmarkBlocks';
 import { STALL, STALLS } from './market';
 import { TERRAIN, parapetSegments } from './parapets';
 import { terrainHeight } from './terrain';
-import { ROADS, VALLEYS } from './town';
+import { ROADS } from './town';
 
 /** Collision group for static scenery (camera rays only hit these). */
 export const GROUP_STATIC = 0x0001;
@@ -65,16 +65,8 @@ export function buildColliders(R: Rapier, world: RAPIER.World, layout: Layout): 
   for (const st of STALLS) add(R.ColliderDesc.cuboid(st.width / 2, STALL.ridge / 2, st.depth / 2).setTranslation(st.x, st.y + STALL.ridge / 2, st.z).setRotation(yawQuat(st.rot)));
   for (const c of landmarkColliders()) add(R.ColliderDesc.cylinder(c.height / 2, c.radius).setTranslation(c.x, c.y + c.height / 2, c.z));
 
-  // Invisible walls along cliff rims, with gaps where streets go over or down them.
-  const wall = (x: number, z: number, hx: number, hz: number, y = 0) => add(R.ColliderDesc.cuboid(hx, 3, hz).setTranslation(x, y + 2, z));
-  const p = VALLEYS.petrusse;
-  for (const zr of [p.zNorth - 1, p.zSouth + 1]) {
-    wall((-220 - 6) / 2, zr, (220 - 6) / 2, 0.5); // west of the bridge
-    wall((6 + 236) / 2, zr, (236 - 6) / 2, 0.5); // east of the bridge
-  }
-  const a = VALLEYS.alzette;
-  // Beyond the Corniche parapet, north of where the switchbacks leave the rim.
-  wall(a.xRim + 3, (-260 - 30) / 2, 0.5, (260 - 30) / 2);
+  // No invisible walls at the cliff rims: where there's no parapet you can drive off, and the
+  // app puts the van back where it went over (see App.recover 'fall').
 
   // Outer bounds.
   const { x0, x1, z0, z1 } = TERRAIN;

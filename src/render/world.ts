@@ -66,11 +66,17 @@ export class WorldView {
     this.order.sort((a, b) => d(a) - d(b));
     const n = Math.min(lampLights, MAX_LAMPS, this.order.length);
     const arr = U.lamps.array as THREE.Vector4[];
+    // Fade lamps in by distance rather than switching them on when they join the nearest-n set:
+    // the farthest lit lamp sits at the edge of the fade, so nothing pops.
+    const edge = n < this.order.length ? Math.sqrt(d(this.order[n]!)) : Infinity;
+    const fadeFrom = edge * 0.6;
     for (let k = 0; k < MAX_LAMPS; k++) {
       const v = arr[k]!;
       if (k < n) {
         const p = this.lanterns[this.order[k]!]!;
-        v.set(p.x, p.y, p.z, LAMP_INTENSITY);
+        const dist = Math.sqrt(d(this.order[k]!));
+        const t = Math.min(1, Math.max(0, (edge - dist) / Math.max(1e-3, edge - fadeFrom)));
+        v.set(p.x, p.y, p.z, LAMP_INTENSITY * t * t * (3 - 2 * t));
       } else {
         v.set(0, -1000, 0, 0);
       }
