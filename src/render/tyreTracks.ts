@@ -74,7 +74,9 @@ export class TyreTracks {
       const i = this.next;
       this.next = (this.next + 1) % (PER_WHEEL * 2);
       this.q.setFromAxisAngle(this.up, Math.atan2(dx, dz));
-      this.m.compose(new THREE.Vector3((c.x + prev.x) / 2, (c.y + prev.y) / 2 + 0.025, (c.z + prev.z) / 2), this.q, new THREE.Vector3(0.36, 1, d + 0.04));
+      // 6 cm up: the wheels touch the ground under the road ribbon (a few cm lower on graded streets), and phones
+      // don't honour the depth bias, so lower marks vanish under the cobbles.
+      this.m.compose(new THREE.Vector3((c.x + prev.x) / 2, (c.y + prev.y) / 2 + 0.06, (c.z + prev.z) / 2), this.q, new THREE.Vector3(0.36, 1, d + 0.04));
       this.mesh.setMatrixAt(i, this.m);
       this.born.setX(i, time);
       prev.set(c.x, c.y, c.z);

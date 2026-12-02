@@ -369,7 +369,10 @@ export const fogFactor = Fn(() => {
   // Less of it when the camera is down in the valley too, so Grund stays drivable.
   const inValley = smoothstep(-8, -24, cameraPosition.y).mul(0.45);
   const mist = float(1).sub(exp(d.mul(0.012).mul(valleyDepth()).mul(patches.mul(0.9).add(0.4)).mul(float(1).sub(inValley)).negate()));
-  return float(1).sub(float(1).sub(base).mul(float(1).sub(mist))).min(0.97);
+  // Nearby: never fully fogged. Far away (the opposite valley rim, the map edge): fully, so distant
+  // dark hills melt into the sky instead of showing as a dark band on the horizon.
+  const fogged = float(1).sub(float(1).sub(base).mul(float(1).sub(mist))).min(0.97);
+  return fogged.max(smoothstep(110, 230, d));
 });
 
 /** Fog colour: the horizon, paler and faintly warm (lamp light scattered) in the valley mist. */
