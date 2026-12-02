@@ -17,6 +17,7 @@
 /* No double-tap zoom anywhere (iOS Safari ignores user-scalable=no); controls below set their own. */
 *, *::before, *::after { touch-action: manipulation; }
 #world { touch-action: none; }
+#world.ready { opacity: 1; }
 
 html, body {
   margin: 0;
@@ -33,6 +34,9 @@ html, body {
 }
 
 #world {
+  /* Fades in after the first frames (App adds .ready), so start-up hitches are never seen. */
+  opacity: 0;
+  transition: opacity 0.6s ease-out;
   position: fixed;
   inset: 0;
   width: 100%;

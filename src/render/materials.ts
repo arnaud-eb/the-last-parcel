@@ -364,7 +364,8 @@ export const fogFactor = Fn(() => {
   const d = length(positionWorld.sub(cameraPosition));
   const heightAtten = exp(positionWorld.y.max(0).mul(-0.035)).mul(0.6).add(0.4);
   const base = float(1).sub(exp(d.mul(U.fogDensity).mul(heightAtten).negate()));
-  const patches = mx_noise_float(vec3(positionWorld.x.mul(0.018).add(U.time.mul(0.012)), positionWorld.y.mul(0.05), positionWorld.z.mul(0.018))).mul(0.5).add(0.5);
+  // Patches vary across the ground only (no height term), so the mist never shows horizontal bands on a cliff.
+  const patches = mx_noise_float(vec3(positionWorld.x.mul(0.018).add(U.time.mul(0.012)), 0, positionWorld.z.mul(0.018))).mul(0.5).add(0.5);
   // Less of it when the camera is down in the valley too, so Grund stays drivable.
   const inValley = smoothstep(-8, -24, cameraPosition.y).mul(0.45);
   const mist = float(1).sub(exp(d.mul(0.012).mul(valleyDepth()).mul(patches.mul(0.9).add(0.4)).mul(float(1).sub(inValley)).negate()));

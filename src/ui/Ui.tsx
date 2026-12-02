@@ -227,10 +227,12 @@ function Ui({ app, debug }: { app: App; debug: boolean }) {
             {isIOS() && !isStandalone() && !tipHidden && (
               <div class="ios-tip" data-testid="ios-tip">
                 <button class="close" aria-label="Hide this tip" onClick={hideTip}>×</button>
-                <b>Play without Safari's bars</b>
-                <p>Safari on iPhone always shows its address bar. Add the game to your home screen and it opens full screen:</p>
+                <b>Play full screen</b>
+                <p>On iPhone, every browser (Safari, Chrome…) keeps its address bar on screen. Add the game to your home screen and it opens full screen:</p>
                 <ol>
-                  <li>Tap the <b>Share</b> button <span class="share-icon" aria-hidden="true">⍐</span> (a square with an arrow pointing up).</li>
+                  <li>
+                    Tap the <b>Share</b> button <span class="share-icon" aria-hidden="true">⍐</span> (a square with an arrow pointing up): in Safari it's in the toolbar, in Chrome at the right of the address bar.
+                  </li>
                   <li>Choose <b>Add to Home Screen</b>, then <b>Add</b>.</li>
                   <li>Open <b>Last Parcel</b> from its new icon on your home screen.</li>
                 </ol>

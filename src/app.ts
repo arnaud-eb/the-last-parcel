@@ -295,6 +295,9 @@ export class App {
     this.select(left[(i + 1) % left.length]!.id);
   }
 
+  /** Frames drawn so far: the view fades in once the first ones are done (hides start-up hitches). */
+  private framesDrawn = 0;
+
   private frame(now: number): void {
     const t = now / 1000;
     const dt = this.last < 0 ? FIXED_DT : Math.min(0.1, t - this.last);
@@ -329,6 +332,11 @@ export class App {
     this.tracks.update(this.van.rearContacts(), t);
     this.snow.step(this.renderer, dt, this.game.clock.progress);
     this.post.render();
+    if (++this.framesDrawn === (this.opts.test ? 1 : 12)) {
+      const c = this.renderer.domElement;
+      if (this.opts.test) c.style.transition = 'none'; // screenshots never catch it half faded
+      c.classList.add('ready');
+    }
     this.publishHud();
   }
 

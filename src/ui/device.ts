@@ -29,8 +29,10 @@ export function watchResume(app: App): void {
     // iOS settles the viewport a moment after showing the page.
     for (const ms of [50, 400]) setTimeout(() => app.resize(true), ms);
   };
-  // Also right after start-up: a reload on iOS can come up with a blank canvas too.
-  for (const ms of [120, 700, 1800]) setTimeout(() => app.resize(true), ms);
+  // iPhone/iPad only (that's where the canvas comes up blank): once right after start-up,
+  // while the view is still fading in, so the nudge is never seen.
+  if (!isIOS()) return;
+  setTimeout(() => app.resize(true), 150);
   document.addEventListener('visibilitychange', kick);
   window.addEventListener('pageshow', kick);
   window.addEventListener('focus', kick);
