@@ -16,7 +16,7 @@ const UP = new THREE.Vector3(0, 1, 0);
 const WHITE = [1, 1, 1];
 const CURB = [0.55, 0.58, 0.66];
 // Frosted rock on the steep cliff faces: darker than snow, but not a black hole in the misty valleys at night.
-const ROCK = [0.56, 0.57, 0.62];
+const ROCK = [0.8, 0.82, 0.88];
 const SANDSTONE = [0.58, 0.5, 0.38];
 
 /** One GeoBuilder per map chunk, keyed by where each quad lands. */

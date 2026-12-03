@@ -75,8 +75,10 @@ html, body {
 .clock .bar > i { display: block; height: 100%; background: linear-gradient(90deg, var(--amber), var(--amber-deep)); border-radius: 3px; }
 .clock.late .time { color: #ff8a6a; }
 
-.stats { display: flex; gap: 8px; }
-.stat { padding: 8px 14px; text-align: center; min-width: 76px; }
+.stats { display: flex; gap: 8px; align-items: stretch; }
+/* Pills and the ? / ↺ buttons share one height, so the row lines up on every screen size. */
+.stat { padding: 8px 14px; text-align: center; min-width: 76px; display: flex; flex-direction: column; justify-content: center; align-items: center; }
+.stats .reset { height: auto; min-height: 48px; }
 .stat b { display: block; font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.1; }
 .stat span { font-size: 11px; color: var(--ink-dim); text-transform: uppercase; letter-spacing: 1px; }
 .reset {
@@ -538,6 +540,7 @@ html, body {
   .stat b { font-size: 17px; }
   .stat span { font-size: 9px; letter-spacing: 0.5px; }
   .reset { width: 40px; height: 40px; font-size: 20px; border-radius: 12px; }
+  .stats .reset { height: auto; min-height: 40px; }
   .target-card { font-size: 12px; padding: 4px 10px; border-radius: 12px; }
   .toasts { top: auto; bottom: calc(14px + var(--sab)); width: min(46vw, 360px); }
   .toast { font-size: 12px; padding: 6px 10px; border-radius: 12px; }
