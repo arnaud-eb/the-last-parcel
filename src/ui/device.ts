@@ -36,7 +36,6 @@ export function watchResume(app: App): void {
   document.addEventListener('visibilitychange', kick);
   window.addEventListener('pageshow', kick);
   window.addEventListener('focus', kick);
-  window.addEventListener('orientationchange', kick);
 }
 
 export const isIOS = (): boolean => /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);

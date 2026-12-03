@@ -299,6 +299,8 @@ export class App {
   private framesDrawn = 0;
 
   private frame(now: number): void {
+    // Resize inside the frame that draws: a canvas cleared by a resize is redrawn before it's shown.
+    this.applySize();
     const t = now / 1000;
     const dt = this.last < 0 ? FIXED_DT : Math.min(0.1, t - this.last);
     this.last = t;
@@ -380,18 +382,30 @@ export class App {
     rebuildPost(this.post, this.scene, this.camera, s);
   }
 
-  /** Match the canvas to the window. `force` re-applies it even if unchanged (recovers a blank canvas after a resume). */
+  private sizeDirty = true;
+  private nudge = 0;
+
+  /**
+   * Ask for the canvas to match the window. `force` re-applies it even if unchanged
+   * (recovers a blank canvas after an iOS resume). The size is applied in `frame()`,
+   * right before drawing: changing it clears the canvas, and doing that outside the
+   * frame let the browser show the cleared canvas for a frame (a flicker on rotate).
+   */
   resize(force = false): void {
+    this.sizeDirty = true;
+    if (force) this.nudge = 2;
+  }
+
+  private applySize(): void {
+    if (!this.sizeDirty && this.nudge === 0) return;
     const w = window.innerWidth;
     const h = window.innerHeight;
-    if (force) {
-      // A real size change, then back on the next frame: the same as turning the phone, which is
-      // what brings a blank iOS canvas back (setting the same size twice in one frame does nothing).
-      this.renderer.setSize(w, Math.max(1, h - 2), false);
-      requestAnimationFrame(() => this.resize());
-      return;
-    }
-    this.renderer.setSize(w, h, false);
+    // Nudge: a real size change for one frame, then back. Setting the same size does nothing,
+    // and a real change is what brings a blank iOS canvas back.
+    const nudging = this.nudge === 2;
+    if (this.nudge > 0) this.nudge--;
+    this.sizeDirty = this.nudge > 0;
+    this.renderer.setSize(w, nudging ? Math.max(1, h - 2) : h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
