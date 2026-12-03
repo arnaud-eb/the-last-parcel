@@ -67,6 +67,8 @@ export const U = {
 
 export const LAMP_COLOR = vec3(1.0, 0.6, 0.28);
 export const SNOW_ALBEDO = vec3(0.74, 0.8, 0.92);
+/** Sky light given back to steep snow/rock faces (see snowMaterial). */
+const SKY_FILL = 1.2;
 
 /** Warm diffuse + specular from the nearest lamps. Returns radiance to add as emissive. */
 export const lampLight = Fn(([P, Nrm, albedo, specAmount, shininess]: N[]) => {
@@ -273,8 +275,14 @@ export function snowMaterial(): THREE.MeshStandardNodeMaterial {
   const glint = step(0.9985, hash(cell.x.add(cell.y.mul(131.0)).add(cell.z.mul(7919.0))));
   m.colorNode = albedo;
   m.roughnessNode = float(0.82);
+  // Steep cliff faces turn away from the sky and moon and went much darker than the
+  // snow and mist around them (a dark smudge on the cliff). Give them back the sky light
+  // they lose, so a cliff reads as frosted rock, not a hole.
+  const steep = float(1).sub((normalWorld as N).y.clamp(0, 1));
+  const skyFill = albedo.mul(vec3(0.31, 0.48, 0.77)).mul(steep.mul(SKY_FILL));
   m.emissiveNode = lampLight(P, normalWorld, albedo, float(0.08), float(10))
-    .add(vec3(0.7, 0.8, 1.0).mul(glint.mul(0.6)));
+    .add(vec3(0.7, 0.8, 1.0).mul(glint.mul(0.6)))
+    .add(skyFill);
   return m;
 }
 
