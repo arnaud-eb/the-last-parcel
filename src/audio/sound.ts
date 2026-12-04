@@ -105,6 +105,7 @@ export class Sound {
 
   /** Call from a tap / key handler: browsers only start audio inside one. */
   unlock(): void {
+    playThroughSilentSwitch();
     if (this.ctx) {
       if (this.ctx.state !== 'running') void this.ctx.resume();
       return;
@@ -422,4 +423,55 @@ export class Sound {
     src.start(t, (t * 0.37) % 0.7);
     src.stop(t + decay + 0.02);
   }
+}
+
+/**
+ * iPhone: Web Audio is "ambient" sound by default, so the ring/silent switch mutes it
+ * (videos still play). Ask for "playback", like a video: `navigator.audioSession` on
+ * iOS 17+, and on older iOS a looping silent <audio> element, which switches the page
+ * to playback too. The silence is generated here (no file). Must run inside a tap.
+ */
+let silentEl: HTMLAudioElement | null = null;
+function playThroughSilentSwitch(): void {
+  const session = (navigator as unknown as { audioSession?: { type: string } }).audioSession;
+  if (session) {
+    try {
+      if (session.type !== 'playback') session.type = 'playback';
+    } catch {
+      // Not allowed here: fall through to the <audio> trick.
+    }
+  }
+  if (!/iPhone|iPad|iPod/i.test(navigator.userAgent) && !(navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) return;
+  if (!silentEl) {
+    silentEl = document.createElement('audio');
+    silentEl.setAttribute('x-webkit-airplay', 'deny');
+    silentEl.preload = 'auto';
+    silentEl.loop = true;
+    silentEl.src = URL.createObjectURL(new Blob([silentWav()], { type: 'audio/wav' }));
+  }
+  if (silentEl.paused) void silentEl.play().catch(() => undefined);
+}
+
+/** Half a second of silence as a tiny 8 kHz mono WAV. */
+function silentWav(): ArrayBuffer {
+  const rate = 8000;
+  const n = rate / 2;
+  const buf = new ArrayBuffer(44 + n);
+  const v = new DataView(buf);
+  const str = (o: number, s: string) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  str(0, 'RIFF');
+  v.setUint32(4, 36 + n, true);
+  str(8, 'WAVE');
+  str(12, 'fmt ');
+  v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true);
+  v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true);
+  v.setUint32(28, rate, true);
+  v.setUint16(32, 1, true);
+  v.setUint16(34, 8, true);
+  str(36, 'data');
+  v.setUint32(40, n, true);
+  for (let i = 0; i < n; i++) v.setUint8(44 + i, 128);
+  return buf;
 }
