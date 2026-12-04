@@ -103,7 +103,7 @@ export class App {
   ) {
     this.quality = new AdaptiveQuality(opts.quality, opts.isMobile);
     this.simPaused = opts.test && !opts.live;
-    this.sound = new Sound(opts.seed);
+    this.sound = new Sound();
 
     this.world = new WorldView(this.scene);
     buildColliders(R, physics, this.world.layout);
@@ -181,7 +181,7 @@ export class App {
     const s = this.world.layout.start;
     this.van.teleport(s.x, s.z, s.heading);
     this.game.reset(seed);
-    this.sound.setSeed(seed);
+    this.sound.reset();
     this.van.loadKg = this.game.loadKg;
     this.rails.reset();
     this.groundY = this.van.body.translation().y;

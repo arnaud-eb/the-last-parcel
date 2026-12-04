@@ -117,3 +117,40 @@ export function churchBell(ctx: BaseAudioContext, out: AudioNode, t: number, hz:
   ];
   for (const [ratio, amp, dec] of partials) osc(ctx, 'sine', hz * ratio, t, dec + 0.1, out, vel * amp * 0.2, 0.004, dec);
 }
+
+/** Glockenspiel: bright, short, slightly inharmonic bar. Doubles a melody an octave up. */
+export function glock(ctx: BaseAudioContext, out: AudioNode, t: number, midi: number, vel: number): void {
+  const f = midiToHz(midi);
+  osc(ctx, 'sine', f, t, 0.9, out, vel * 0.12, 0.002, 0.8);
+  osc(ctx, 'sine', f * 2.76, t, 0.35, out, vel * 0.05, 0.001, 0.3);
+  osc(ctx, 'sine', f * 5.4, t, 0.15, out, vel * 0.025, 0.001, 0.1);
+}
+
+/**
+ * Warm string pad for one chord: detuned saws through a soft lowpass, slow swell
+ * and release. `dur` in seconds.
+ */
+export function pad(ctx: BaseAudioContext, out: AudioNode, t: number, midis: number[], dur: number, vel: number): void {
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.value = 1300;
+  lp.Q.value = 0.4;
+  const g = ctx.createGain();
+  const peak = vel * 0.05;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.linearRampToValueAtTime(peak, t + Math.min(0.5, dur * 0.4));
+  g.gain.setValueAtTime(peak, t + dur * 0.85);
+  g.gain.linearRampToValueAtTime(0.0001, t + dur + 0.4);
+  lp.connect(g).connect(out);
+  for (const m of midis) {
+    for (const det of [-9, 7]) {
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.value = midiToHz(m);
+      o.detune.value = det;
+      o.connect(lp);
+      o.start(t);
+      o.stop(t + dur + 0.5);
+    }
+  }
+}

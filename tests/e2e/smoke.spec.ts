@@ -395,7 +395,7 @@ test('phones never show the keyboard strip (they have on-screen controls)', asyn
 
 test('sound: a tap starts audio, music plays, game events make sounds, and the mute button sticks', async ({ page }) => {
   await openGame(page);
-  type Audio = { unlocked: boolean; muted: boolean; log: string[]; bar: number; tempo: number };
+  type Audio = { unlocked: boolean; muted: boolean; log: string[]; bar: number; piece: string; tempo: number };
   const audio = () => page.evaluate(() => (window.__game as unknown as { audio: Audio }).audio);
   expect((await audio()).unlocked).toBe(false);
   // Any tap counts (the title screen is hidden in test mode).
@@ -415,7 +415,12 @@ test('sound: a tap starts audio, music plays, game events make sounds, and the m
   // 5pm: the church bell for the end of express deliveries.
   await page.evaluate(() => window.__game.step(60 * 2.5 + 1));
   await expect.poll(async () => (await audio()).log).toContain('bell-1');
-  expect((await audio()).tempo).toBeGreaterThan(96);
+  // The medley: Deck the Halls → Jingle Bells at 5pm (at the end of a phrase) → Carol of the Bells at 5:45.
+  expect((await audio()).piece).toMatch(/deck|jingle/);
+  await expect.poll(async () => (await audio()).piece, { timeout: 20_000 }).toBe('jingle');
+  await page.evaluate(() => window.__game.step(45 * 2.5));
+  await expect.poll(async () => (await audio()).piece, { timeout: 20_000 }).toBe('carol');
+  expect((await audio()).tempo).toBeGreaterThan(132);
 
   await page.getByTestId('mute').click();
   expect((await audio()).muted).toBe(true);

@@ -1,167 +1,163 @@
 /**
- * The shift's music, as notes: a music box tune over a broken-chord accompaniment,
- * soft bass and sleigh bells. Pure (no Web Audio), seeded by the daily seed so the
- * whole town hears the same tune that day, and unit-tested.
+ * The shift's music as notes: a medley of three public-domain carols on music box,
+ * glockenspiel, strings, soft bass and sleigh bells. Pure (no Web Audio), unit-tested.
  *
- * 4/4, eight steps (eighth notes) per bar, in C major. A 16-bar song in four phrases,
- * A A' B A'', so the melody comes back and sticks. Layers come in as the shift goes on
- * and the tempo rises toward 6pm (SPEC §7: adaptive music that speeds up as 6pm nears).
+ *  4:00pm  Deck the Halls       (Welsh traditional)
+ *  5:00pm  Jingle Bells         (J. L. Pierpont, 1857)
+ *  5:45pm  Carol of the Bells   (the Shchedryk ostinato, M. Leontovych, 1916), speeding up
+ *          toward 6pm like a clock ticking.
+ *
+ * Only the old melodies are used, arranged here (not any modern arrangement).
+ * One step = one eighth note. Pieces change at the end of a 4-bar phrase.
  */
-import { createRng, type Rng } from '../core/rng';
 
-export type Voice = 'box' | 'arp' | 'bass' | 'bells';
+export type Voice = 'lead' | 'high' | 'bass' | 'pad' | 'bells';
 
 export type Note = {
-  /** Eighth-note step within the bar, 0..7. */
+  /** Eighth-note step within the bar. */
   step: number;
   /** MIDI note number (bells: 0). */
   midi: number;
   /** 0..1 */
   vel: number;
   voice: Voice;
+  /** Length in steps (pad chords). */
+  len: number;
 };
 
-export const STEPS_PER_BAR = 8;
-export const BARS = 16;
+export type PieceId = 'deck' | 'jingle' | 'carol';
 
-/** C major scale degrees as semitones above C. */
-const SCALE = [0, 2, 4, 5, 7, 9, 11];
-const C5 = 72;
+type PieceDef = {
+  stepsPerBar: number;
+  tracks: { voice: 'lead' | 'high'; notes: string }[];
+  /** One chord per bar. */
+  chords: string;
+  bells: 'offbeat' | 'eighths' | 'beats';
+};
 
-/** Chords as scale-degree roots (0 = I). Two progressions, A and B sections. */
-const PROG_A = [0, 5, 3, 4, 0, 2, 3, 4];
-const PROG_B = [3, 4, 2, 5, 1, 4, 0, 0];
+const rep = (s: string, n: number) => Array(n).fill(s).join(' | ');
 
-/** Rhythms for one bar of melody: 1 = a note starts on that eighth. */
-const RHYTHMS = [
-  [1, 0, 1, 1, 1, 0, 1, 0],
-  [1, 0, 0, 1, 1, 0, 1, 0],
-  [1, 1, 1, 0, 1, 0, 0, 0],
-  [1, 0, 1, 0, 1, 1, 1, 0],
-  [1, 0, 0, 0, 1, 0, 1, 1],
-];
-/** Phrase endings: a long note to breathe on. */
-const CADENCE = [1, 0, 1, 0, 1, 0, 0, 0];
+const DEFS: Record<PieceId, PieceDef> = {
+  deck: {
+    stepsPerBar: 8,
+    bells: 'offbeat',
+    tracks: [
+      {
+        voice: 'lead',
+        notes: `G5:3 F5:1 E5:2 D5:2 | C5:2 D5:2 E5:2 C5:2 | D5:1 E5:1 F5:1 D5:1 E5:3 D5:1 | C5:2 B4:2 C5:4 |
+          G5:3 F5:1 E5:2 D5:2 | C5:2 D5:2 E5:2 C5:2 | D5:1 E5:1 F5:1 D5:1 E5:3 D5:1 | C5:2 B4:2 C5:4 |
+          D5:3 E5:1 F5:2 D5:2 | E5:3 F5:1 G5:2 D5:2 | E5:1 F#5:1 G5:2 A5:1 B5:1 C6:2 | B5:2 A5:2 G5:4 |
+          G5:3 F5:1 E5:2 D5:2 | C5:2 D5:2 E5:2 C5:2 | D5:1 E5:1 F5:1 D5:1 E5:3 D5:1 | C5:2 B4:2 C5:4`,
+      },
+    ],
+    chords: 'C F/C G7 C C F/C G7 C G C G D7 C F/C G7 C',
+  },
+  jingle: {
+    stepsPerBar: 8,
+    bells: 'eighths',
+    tracks: [
+      {
+        voice: 'lead',
+        notes: `E5:2 E5:2 E5:4 | E5:2 E5:2 E5:4 | E5:2 G5:2 C5:3 D5:1 | E5:8 | F5:2 F5:2 F5:3 F5:1 | F5:2 E5:2 E5:2 E5:1 E5:1 | E5:2 D5:2 D5:2 E5:2 | D5:4 G5:4 |
+          E5:2 E5:2 E5:4 | E5:2 E5:2 E5:4 | E5:2 G5:2 C5:3 D5:1 | E5:8 | F5:2 F5:2 F5:3 F5:1 | F5:2 E5:2 E5:2 E5:1 E5:1 | G5:2 G5:2 F5:2 D5:2 | C5:8`,
+      },
+    ],
+    chords: 'C C C C F C D7 G7 C C C C F C G7 C',
+  },
+  carol: {
+    stepsPerBar: 6,
+    bells: 'beats',
+    tracks: [
+      { voice: 'lead', notes: rep('C6:2 B5:1 C6:1 A5:2', 16) },
+      {
+        voice: 'high',
+        notes: `${rep('r:6', 4)} | ${rep('E6:2 D6:1 E6:1 C6:2', 4)} | ${rep('A6:2 G6:1 A6:1 E6:2', 4)} |
+          E6:1 E6:1 D6:1 C6:1 B5:2 | E6:1 E6:1 D6:1 C6:1 B5:2 | E6:1 E6:1 D6:1 C6:1 B5:2 | A5:6`,
+      },
+    ],
+    chords: 'Am Am/G F E Am Am/G F E Am Am/G F E Am Am/G F E',
+  },
+};
 
-/** Pitch of a scale degree (may be negative or past 6) above C5. */
-export function degreeToMidi(deg: number, base = C5): number {
-  const oct = Math.floor(deg / 7);
-  const d = ((deg % 7) + 7) % 7;
-  return base + oct * 12 + SCALE[d]!;
+/** Chord tones for the strings (around middle C) and the bass root. */
+const CHORDS: Record<string, { pad: number[]; root: number }> = {
+  C: { pad: [60, 64, 67], root: 36 },
+  F: { pad: [65, 69, 72], root: 41 },
+  'F/C': { pad: [60, 65, 69], root: 36 },
+  G: { pad: [67, 71, 74], root: 43 },
+  G7: { pad: [67, 71, 77], root: 43 },
+  D7: { pad: [62, 66, 72], root: 38 },
+  Am: { pad: [69, 72, 76], root: 45 },
+  'Am/G': { pad: [67, 69, 76], root: 43 },
+  E: { pad: [64, 68, 71], root: 40 },
+};
+
+const NOTE_NAMES: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+
+export function noteToMidi(name: string): number {
+  const m = /^([A-G])(#|b)?(-?\d)$/.exec(name);
+  if (!m) throw new Error(`bad note ${name}`);
+  return 12 * (Number(m[3]) + 1) + NOTE_NAMES[m[1]!]! + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0);
 }
 
-function chordTones(root: number): number[] {
-  return [root, root + 2, root + 4];
-}
+export type Piece = { id: PieceId; stepsPerBar: number; bars: number; notes: Note[][] };
 
-export function chordOf(bar: number): number {
-  const b = ((bar % BARS) + BARS) % BARS;
-  return b < 8 ? PROG_A[b]! : PROG_B[b - 8]!;
-}
-
-/** One bar of melody as scale degrees per step (null = no new note). */
-function melodyBar(rng: Rng, root: number, rhythm: number[], start: number, end: boolean): (number | null)[] {
-  const out: (number | null)[] = [];
-  let deg = start;
-  const tones = chordTones(root);
-  for (let s = 0; s < STEPS_PER_BAR; s++) {
-    if (!rhythm[s]) {
-      out.push(null);
-      continue;
-    }
-    const strong = s % 4 === 0;
-    if (strong || (end && s === 4)) {
-      // Land on the chord tone nearest the line (any octave).
-      let best = deg;
-      let bestD = Infinity;
-      for (const t of tones) for (const o of [-7, 0, 7]) {
-        const c = t + o;
-        const d = Math.abs(c - deg) + rng.next() * 0.9;
-        if (d < bestD) [best, bestD] = [c, d];
+function build(id: PieceId): Piece {
+  const d = DEFS[id];
+  const chords = d.chords.split(' ');
+  const bars = chords.length;
+  const notes: Note[][] = Array.from({ length: bars }, () => []);
+  for (const tr of d.tracks) {
+    let s = 0;
+    for (const tok of tr.notes.split(/[\s|]+/).filter(Boolean)) {
+      const [n, len] = tok.split(':');
+      const bar = Math.floor(s / d.stepsPerBar);
+      if (n !== 'r' && bar < bars) {
+        const step = s % d.stepsPerBar;
+        notes[bar]!.push({ step, midi: noteToMidi(n!), vel: tr.voice === 'lead' ? (step === 0 ? 1 : 0.85) : 0.7, voice: tr.voice, len: Number(len) });
       }
-      deg = best;
-    } else {
-      deg += rng.pick([-2, -1, -1, 1, 1, 2]);
+      s += Number(len);
     }
-    // Keep the tune in the music box's sweet spot (about G4..E6).
-    while (deg < -3) deg += 2;
-    while (deg > 9) deg -= 2;
-    out.push(deg);
+    if (s !== bars * d.stepsPerBar) throw new Error(`${id}: track is ${s} steps, expected ${bars * d.stepsPerBar}`);
   }
-  return out;
-}
-
-export type Song = { melody: (number | null)[][] };
-
-/** The day's tune: 16 bars of melody (scale degrees), phrases A A' B A''. */
-export function composeSong(seed: string): Song {
-  const rng = createRng(`music:${seed}`);
-  const phrase = (bars: number[], startDeg: number, variant: Rng): (number | null)[][] => {
-    const out: (number | null)[][] = [];
-    let deg = startDeg;
-    for (let i = 0; i < 4; i++) {
-      const end = i === 3;
-      const rhythm = end ? CADENCE : RHYTHMS[variant.int(0, RHYTHMS.length - 1)]!;
-      const bar = melodyBar(variant, chordOf(bars[i]!), rhythm, deg, end);
-      out.push(bar);
-      const last = [...bar].reverse().find((d) => d !== null);
-      if (last !== undefined && last !== null) deg = last;
+  chords.forEach((c, bar) => {
+    const ch = CHORDS[c];
+    if (!ch) throw new Error(`${id}: unknown chord ${c}`);
+    const list = notes[bar]!;
+    for (const m of ch.pad) list.push({ step: 0, midi: m, vel: 0.9, voice: 'pad', len: d.stepsPerBar });
+    list.push({ step: 0, midi: ch.root, vel: 0.85, voice: 'bass', len: 2 });
+    if (d.stepsPerBar === 8) list.push({ step: 4, midi: ch.root + 7, vel: 0.6, voice: 'bass', len: 2 });
+    for (let k = 0; k < d.stepsPerBar; k++) {
+      const on = d.bells === 'eighths' || (d.bells === 'offbeat' && k % 4 === 2) || (d.bells === 'beats' && k % 2 === 0);
+      if (on) list.push({ step: k, midi: 0, vel: k % 2 === 0 ? 0.75 : 0.45, voice: 'bells', len: 1 });
     }
-    return out;
-  };
-  const seedA = `${rng.next()}`;
-  const a = phrase([0, 1, 2, 3], 4, createRng(seedA));
-  // A': same opening two bars, a new answer.
-  const a2 = [...a.slice(0, 2), ...phrase([4, 5, 6, 7], a[1]!.filter((d) => d !== null).pop() ?? 2, createRng(`${seedA}:answer`)).slice(2)];
-  const b = phrase([8, 9, 10, 11], 5, createRng(`${rng.next()}`));
-  // A'': the opening again, resolving home on the last bar.
-  const a3 = [...a.slice(0, 2), ...phrase([12, 13, 14, 15], 2, createRng(`${seedA}:home`)).slice(2)];
-  const lastBar = a3[3]!;
-  lastBar[0] = 0;
-  lastBar[4] = 0;
-  return { melody: [...a, ...a2, ...b, ...a3] };
-}
-
-/** Beats per minute: 96 at 4pm, 128 at 6pm, rising faster near the end. */
-export function tempoAt(progress: number): number {
-  const p = Math.min(1, Math.max(0, progress));
-  return 96 + 32 * Math.pow(p, 1.6);
-}
-
-/** Which layers play at this point of the shift. */
-export function layersAt(progress: number): { bells: 'none' | 'offbeat' | 'eighths'; bass: boolean } {
-  return {
-    bells: progress < 0.25 ? 'none' : progress < 0.65 ? 'offbeat' : 'eighths',
-    bass: progress >= 0.4,
-  };
-}
-
-/** All notes of one bar (bar counts up forever; the song loops every 16 bars). */
-export function barNotes(song: Song, bar: number, progress: number): Note[] {
-  const b = ((bar % BARS) + BARS) % BARS;
-  const root = chordOf(b);
-  const notes: Note[] = [];
-  const mel = song.melody[b]!;
-  mel.forEach((d, step) => {
-    if (d !== null) notes.push({ step, midi: degreeToMidi(d), vel: step % 4 === 0 ? 0.9 : 0.7, voice: 'box' });
   });
-  // Broken chord an octave down: root, fifth, tenth, fifth.
-  const [r, t, f] = chordTones(root);
-  const arp = [r, f, t! + 7, f];
-  for (let s = 0; s < STEPS_PER_BAR; s++) {
-    notes.push({ step: s, midi: degreeToMidi(arp[s % 4]!, C5 - 12), vel: s % 2 === 0 ? 0.42 : 0.3, voice: 'arp' });
-  }
-  const layers = layersAt(progress);
-  if (layers.bass) {
-    notes.push({ step: 0, midi: degreeToMidi(r!, C5 - 36), vel: 0.8, voice: 'bass' });
-    notes.push({ step: 4, midi: degreeToMidi(f!, C5 - 36), vel: 0.6, voice: 'bass' });
-  }
-  if (layers.bells === 'offbeat') {
-    for (const s of [2, 6]) notes.push({ step: s, midi: 0, vel: 0.7, voice: 'bells' });
-  } else if (layers.bells === 'eighths') {
-    for (let s = 0; s < STEPS_PER_BAR; s++) notes.push({ step: s, midi: 0, vel: s % 2 === 0 ? 0.75 : 0.4, voice: 'bells' });
-  }
-  return notes;
+  for (const list of notes) list.sort((a, b) => a.step - b.step);
+  return { id, stepsPerBar: d.stepsPerBar, bars, notes };
+}
+
+export const PIECES: Record<PieceId, Piece> = { deck: build('deck'), jingle: build('jingle'), carol: build('carol') };
+
+/** Shift progress (0 = 4pm, 1 = 6pm) where each piece takes over. */
+export const JINGLE_FROM = 0.5; // 5:00pm
+export const CAROL_FROM = 0.875; // 5:45pm
+
+export function pieceAt(progress: number): PieceId {
+  return progress < JINGLE_FROM ? 'deck' : progress < CAROL_FROM ? 'jingle' : 'carol';
+}
+
+/** Quarter-note tempo for a piece at this point of the shift; the carol races toward 6pm. */
+export function tempoAt(progress: number, piece: PieceId = pieceAt(progress)): number {
+  const p = Math.min(1, Math.max(0, progress));
+  if (piece === 'deck') return 100 + 8 * Math.min(1, p / JINGLE_FROM);
+  if (piece === 'jingle') return 116 + 8 * Math.min(1, Math.max(0, (p - JINGLE_FROM) / (CAROL_FROM - JINGLE_FROM)));
+  return 132 + 40 * Math.pow(Math.min(1, Math.max(0, (p - CAROL_FROM) / (1 - CAROL_FROM))), 1.2);
+}
+
+/** Notes of one bar of a piece (bars loop). */
+export function barNotes(piece: PieceId, bar: number): Note[] {
+  const p = PIECES[piece];
+  return p.notes[((bar % p.bars) + p.bars) % p.bars]!;
 }
 
 export const midiToHz = (m: number): number => 440 * Math.pow(2, (m - 69) / 12);

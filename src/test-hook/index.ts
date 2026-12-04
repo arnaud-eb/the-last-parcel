@@ -34,7 +34,7 @@ export function installTestHook(app: App): void {
     /** Sound state: whether audio is running, mute, and the one-shots played so far (newest last). */
     get audio() {
       const s = app.sound;
-      return { unlocked: s.unlocked, muted: s.settings.muted, log: [...s.log], bar: s.musicBar, tempo: s.tempo };
+      return { unlocked: s.unlocked, muted: s.settings.muted, log: [...s.log], bar: s.musicBar, piece: s.musicPiece, tempo: s.tempo };
     },
     get clock() {
       return { elapsed: app.game.clock.elapsed, minutes: app.game.clock.minutes, text: app.game.clock.format() };

@@ -7,8 +7,8 @@
  * the log), they just make no sound.
  */
 import type { AppEvent } from '../app';
-import { barNotes, composeSong, midiToHz, STEPS_PER_BAR, tempoAt, type Song } from './score';
-import { bass, churchBell, musicBox, noiseBuffer, reverbImpulse, sleighBells } from './synth';
+import { barNotes, midiToHz, PIECES, pieceAt, tempoAt, type PieceId } from './score';
+import { bass, churchBell, glock, musicBox, noiseBuffer, pad, reverbImpulse, sleighBells } from './synth';
 
 export type SoundSettings = { music: number; sfx: number; muted: boolean };
 
@@ -61,7 +61,7 @@ export class Sound {
   private skidGain!: GainNode;
   private skidFilter!: BiquadFilterNode;
 
-  private song: Song;
+  private piece: PieceId = 'deck';
   private bar = 0;
   private step = 0;
   private nextStepAt = 0;
@@ -74,8 +74,7 @@ export class Sound {
   /** Current tempo (bpm), for the hook and debug. */
   tempo = tempoAt(0);
 
-  constructor(seed: string) {
-    this.song = composeSong(seed);
+  constructor() {
     document.addEventListener('visibilitychange', () => {
       if (!this.ctx) return;
       if (document.visibilityState === 'hidden') void this.ctx.suspend();
@@ -91,8 +90,13 @@ export class Sound {
     return this.bar;
   }
 
-  setSeed(seed: string): void {
-    this.song = composeSong(seed);
+  get musicPiece(): PieceId {
+    return this.piece;
+  }
+
+  /** A new run: back to the top of the first carol. */
+  reset(): void {
+    this.piece = 'deck';
     this.bar = 0;
     this.step = 0;
     this.playing = false;
@@ -250,22 +254,32 @@ export class Sound {
     const duck = s.paused ? 0.35 : s.phase === 'ready' ? 0.6 : 1;
     this.musicBus.gain.setTargetAtTime(this.settings.music * 0.9 * duck, t, 0.2);
     const progress = s.phase === 'ready' ? 0 : s.progress;
-    this.tempo = tempoAt(progress);
-    const stepDur = 60 / this.tempo / 2;
     while (this.nextStepAt < t + LOOKAHEAD) {
+      // Change piece only where a phrase ends, so the medley never cuts a line in half.
+      const want = pieceAt(progress);
+      if (this.step === 0 && want !== this.piece && this.bar % 4 === 0) {
+        this.piece = want;
+        this.bar = 0;
+      }
+      const piece = PIECES[this.piece];
+      this.tempo = tempoAt(progress, this.piece);
+      const stepDur = 60 / this.tempo / 2;
       const at = this.nextStepAt;
-      const notes = barNotes(this.song, this.bar, progress).filter((n) => n.step === this.step);
-      for (const n of notes) {
-        // A hair of swing and humanising so the box doesn't sound like a sequencer.
-        const nudge = (this.step % 2 === 1 ? stepDur * 0.08 : 0) + ((n.midi * 7 + this.step * 13) % 5) * 0.002;
-        if (n.voice === 'box') musicBox(ctx, this.musicBus, at + nudge, n.midi, n.vel);
-        else if (n.voice === 'arp') musicBox(ctx, this.musicBus, at + nudge, n.midi, n.vel * 0.55);
+      for (const n of barNotes(this.piece, this.bar)) {
+        if (n.step !== this.step) continue;
+        // A hair of swing and humanising so it doesn't sound like a sequencer.
+        const nudge = (this.step % 2 === 1 ? stepDur * 0.06 : 0) + ((n.midi * 7 + this.step * 13) % 5) * 0.002;
+        if (n.voice === 'lead') {
+          musicBox(ctx, this.musicBus, at + nudge, n.midi, n.vel);
+          glock(ctx, this.musicBus, at + nudge, n.midi + 12, n.vel * 0.8);
+        } else if (n.voice === 'high') musicBox(ctx, this.musicBus, at + nudge, n.midi, n.vel);
+        else if (n.voice === 'pad') pad(ctx, this.musicBus, at, [n.midi], n.len * stepDur, n.vel);
         else if (n.voice === 'bass') bass(ctx, this.musicBus, at, n.midi, n.vel);
         else sleighBells(ctx, this.musicBus, this.noise, at + nudge, n.vel);
       }
       this.nextStepAt += stepDur;
       this.step++;
-      if (this.step >= STEPS_PER_BAR) {
+      if (this.step >= piece.stepsPerBar) {
         this.step = 0;
         this.bar++;
       }
@@ -277,9 +291,7 @@ export class Sound {
     switch (e.type) {
       case 'started':
         this.note('start');
-        this.bar = 0;
-        this.step = 0;
-        this.playing = false;
+        this.reset();
         this.withCtx((ctx, t) => {
           // Engine catches: a short rev, then a cheerful two-note box "ding".
           this.engGain.gain.setTargetAtTime(0.16, t, 0.03);
