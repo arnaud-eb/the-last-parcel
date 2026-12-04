@@ -61,6 +61,7 @@ function Ui({ app, debug }: { app: App; debug: boolean }) {
     else openRules('start');
   };
   const [fs, setFs] = useState(isFullscreen());
+  const [muted, setMuted] = useState(app.sound.settings.muted);
   const [tipHidden, setTipHidden] = useState(() => {
     try {
       return localStorage.getItem('tlp.iosTipHidden') === '1';
@@ -80,6 +81,10 @@ function Ui({ app, debug }: { app: App; debug: boolean }) {
     const onFs = () => setFs(isFullscreen());
     const onKey = (e: KeyboardEvent) => {
       if (e.code === 'KeyF' && !e.repeat) void toggleFullscreen();
+      if (e.code === 'KeyM' && !e.repeat) {
+        app.sound.toggleMute();
+        setMuted(app.sound.settings.muted);
+      }
     };
     document.addEventListener('fullscreenchange', onFs);
     window.addEventListener('keydown', onKey);
@@ -159,6 +164,19 @@ function Ui({ app, debug }: { app: App; debug: boolean }) {
               {fs ? '⤡' : '⤢'}
             </button>
           )}
+          <button
+            class={`panel reset sound${muted ? ' off' : ''}`}
+            data-testid="mute"
+            aria-label={muted ? 'Sound off (tap to turn on)' : 'Sound on (tap to mute)'}
+            aria-pressed={muted}
+            title="Sound (M)"
+            onClick={() => {
+              app.sound.toggleMute();
+              setMuted(app.sound.settings.muted);
+            }}
+          >
+            <SpeakerIcon off={muted} />
+          </button>
         </div>
         <div class="stats">
           <button class={`panel stat tray-toggle${trayOpen ? ' open' : ''}`} data-testid="tray-toggle" aria-label="Choose the next stop" onClick={() => setTrayOpen(!trayOpen)}>
@@ -336,5 +354,22 @@ function TouchControls({ app }: { app: App }) {
         </button>
       </div>
     </div>
+  );
+}
+
+/** Speaker with sound waves, or crossed out when muted. */
+function SpeakerIcon({ off }: { off: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="currentColor" />
+      {off ? (
+        <path d="M16 9.5l5 5M21 9.5l-5 5" />
+      ) : (
+        <>
+          <path d="M15.5 9a4 4 0 0 1 0 6" />
+          <path d="M18.2 6.5a7.5 7.5 0 0 1 0 11" />
+        </>
+      )}
+    </svg>
   );
 }

@@ -22,6 +22,10 @@ async function boot(): Promise<void> {
   });
   mountUi(document.getElementById('ui')!, app, { debug: params.has('debug') });
   installTouchGuards();
+  // Browsers start audio only inside a tap or key press: try on every one (cheap once running,
+  // and it brings sound back after iOS interrupts it, e.g. a phone call).
+  const unlock = () => app.sound.unlock();
+  for (const ev of ['pointerdown', 'touchend', 'keydown', 'click']) window.addEventListener(ev, unlock, { capture: true, passive: true });
   watchResume(app);
   if (test) {
     const { installTestHook } = await import('./test-hook');

@@ -23,6 +23,7 @@ import { NavGraph } from './world/navgraph';
 import { VanMesh } from './vehicle/vanMesh';
 import { buildColliders } from './world/colliders';
 import { Input } from './ui/input';
+import { Sound } from './audio/sound';
 
 export type AppOptions = {
   test: boolean;
@@ -71,6 +72,7 @@ export class App {
   private readonly vanMesh = new VanMesh();
   private readonly zone = new DeliveryZoneView();
   private readonly tracks = new TyreTracks();
+  readonly sound: Sound;
   private readonly rails: BreakableWalls;
   /** Height of the ground under the van when it last had wheels down (detects a big fall). */
   private groundY = 0;
@@ -101,6 +103,7 @@ export class App {
   ) {
     this.quality = new AdaptiveQuality(opts.quality, opts.isMobile);
     this.simPaused = opts.test && !opts.live;
+    this.sound = new Sound(opts.seed);
 
     this.world = new WorldView(this.scene);
     buildColliders(R, physics, this.world.layout);
@@ -162,8 +165,12 @@ export class App {
     return () => (this.hudListeners = this.hudListeners.filter((l) => l !== cb));
   }
 
-  private emit(events: AppEvent[]): void {
-    for (const e of events) for (const l of this.listeners) l(e);
+  /** Send events to the HUD and sound (the test hook uses it for events it triggers directly). */
+  emit(events: AppEvent[]): void {
+    for (const e of events) {
+      this.sound.onEvent(e);
+      for (const l of this.listeners) l(e);
+    }
   }
 
   start(): void {
@@ -174,6 +181,7 @@ export class App {
     const s = this.world.layout.start;
     this.van.teleport(s.x, s.z, s.heading);
     this.game.reset(seed);
+    this.sound.setSeed(seed);
     this.van.loadKg = this.game.loadKg;
     this.rails.reset();
     this.groundY = this.van.body.translation().y;
@@ -332,6 +340,7 @@ export class App {
     this.syncVisuals(dt);
     U.time.value = t;
     this.tracks.update(this.van.rearContacts(), t);
+    this.updateSound();
     this.snow.step(this.renderer, dt, this.game.clock.progress);
     this.post.render();
     if (++this.framesDrawn === (this.opts.test ? 1 : 12)) {
@@ -380,6 +389,24 @@ export class App {
       this.scene.add(this.snow.mesh);
     }
     rebuildPost(this.post, this.scene, this.camera, s);
+  }
+
+  private updateSound(): void {
+    const v = this.van.body.linvel();
+    const h = this.van.heading;
+    const slip = Math.abs(v.x * Math.cos(h) - v.z * Math.sin(h));
+    const iv = this.input.value;
+    this.sound.update({
+      phase: this.game.phase,
+      paused: this.paused,
+      progress: this.game.clock.progress,
+      minutes: this.game.clock.minutes,
+      speed: this.van.speed,
+      throttle: this.game.phase === 'driving' ? iv.throttle : 0,
+      brake: iv.brake,
+      slip,
+      grounded: this.van.wheelsOnGround() >= 2,
+    });
   }
 
   private sizeDirty = true;

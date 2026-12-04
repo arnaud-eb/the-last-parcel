@@ -31,6 +31,11 @@ export function installTestHook(app: App): void {
         triangles: app.renderer.info.render.triangles,
       };
     },
+    /** Sound state: whether audio is running, mute, and the one-shots played so far (newest last). */
+    get audio() {
+      const s = app.sound;
+      return { unlocked: s.unlocked, muted: s.settings.muted, log: [...s.log], bar: s.musicBar, tempo: s.tempo };
+    },
     get clock() {
       return { elapsed: app.game.clock.elapsed, minutes: app.game.clock.minutes, text: app.game.clock.format() };
     },
@@ -56,7 +61,11 @@ export function installTestHook(app: App): void {
     /** Stop picker: aim at this parcel. */
     select: (id: string) => app.select(id),
     /** A collision losing `strength` m/s (as if the van hit something). */
-    hit: (strength: number) => app.game.hit(strength),
+    hit: (strength: number) => {
+      const events = app.game.hit(strength);
+      app.emit([{ type: 'hit', strength }, ...events]);
+      return events;
+    },
     start: () => app.start(),
     restart: (seed?: string) => app.restart(seed),
     /** Advance the simulation by dt seconds (fixed 1/60 sub-steps). */
@@ -85,7 +94,7 @@ export function installTestHook(app: App): void {
       return graph.path(p.x, p.z, x, z)?.map((n) => ({ x: n.x, y: n.y, z: n.z })) ?? null;
     },
     setSeed: (seed: string) => app.restart(seed),
-    deliver: (id?: string) => app.game.deliver(id ?? app.game.targetId ?? ''),
+    deliver: (id?: string) => app.emit(app.game.deliver(id ?? app.game.targetId ?? '')),
     setCameraPreset: (name: CameraPresetName | null) => app.setCameraPreset(name),
     /** Free camera for ad-hoc inspection (not for milestone shots: use presets). */
     setCamera: (pos: [number, number, number], target: [number, number, number]) => app.setCamera(pos, target),

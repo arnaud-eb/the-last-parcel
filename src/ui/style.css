@@ -86,6 +86,8 @@ html, body {
   color: var(--ink); font: 700 24px/1 var(--font); cursor: pointer;
 }
 .reset:active { transform: scale(0.94); filter: brightness(1.4); }
+.reset.sound { display: inline-flex; align-items: center; justify-content: center; }
+.reset.sound.off { color: var(--ink-dim); }
 
 .target-card {
   position: absolute;

@@ -392,3 +392,34 @@ test('phones never show the keyboard strip (they have on-screen controls)', asyn
   await expect(page.getByTestId('controls-hint')).toBeHidden();
   await expect(page.locator('.pedal.gas')).toBeVisible();
 });
+
+test('sound: a tap starts audio, music plays, game events make sounds, and the mute button sticks', async ({ page }) => {
+  await openGame(page);
+  type Audio = { unlocked: boolean; muted: boolean; log: string[]; bar: number; tempo: number };
+  const audio = () => page.evaluate(() => (window.__game as unknown as { audio: Audio }).audio);
+  expect((await audio()).unlocked).toBe(false);
+  // Any tap counts (the title screen is hidden in test mode).
+  await page.mouse.click(300, 200);
+  await expect.poll(async () => (await audio()).unlocked).toBe(true);
+  await page.evaluate(() => window.__game.start());
+  // The music box keeps time on the audio clock, even with the simulation held still.
+  await expect.poll(async () => (await audio()).bar, { timeout: 15_000 }).toBeGreaterThan(0);
+  await page.evaluate(() => {
+    window.__game.deliver();
+    window.__game.hit(8);
+  });
+  const log = (await audio()).log;
+  expect(log).toContain('start');
+  expect(log).toContain('hit');
+  expect(log.some((n) => n.startsWith('deliver'))).toBe(true);
+  // 5pm: the church bell for the end of express deliveries.
+  await page.evaluate(() => window.__game.step(60 * 2.5 + 1));
+  await expect.poll(async () => (await audio()).log).toContain('bell-1');
+  expect((await audio()).tempo).toBeGreaterThan(96);
+
+  await page.getByTestId('mute').click();
+  expect((await audio()).muted).toBe(true);
+  await page.reload();
+  await page.waitForFunction(() => window.__game?.ready === true, null, { timeout: 90_000 });
+  expect((await audio()).muted).toBe(true);
+});

@@ -27,6 +27,7 @@ export function Tally({ app, onRules }: { app: App; onRules: () => void }) {
   const spare = Math.max(0, Math.floor(120 - g.clock.minutes));
 
   useEffect(() => {
+    app.sound.fanfare(mood);
     if (mood === 'hero') navigator.vibrate?.([60, 50, 60, 50, 160]);
     else if (mood === 'ontime') navigator.vibrate?.([60, 50, 100]);
   }, []);
