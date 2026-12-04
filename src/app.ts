@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { Game, type GameEvent } from './core/game';
+import { STOP_SPEED, isInZone } from './core/handover';
 import { PARCEL_COLOR, type Parcel } from './core/parcels';
 import { createRenderer, type Backend } from './render/renderer';
 import { AdaptiveQuality, type QualitySetting } from './render/quality';
@@ -10,6 +11,8 @@ import { U } from './render/materials';
 import { WorldView } from './render/world';
 import { ChaseCamera } from './render/chaseCamera';
 import { DeliveryZoneView } from './render/deliveryZone';
+import { TyreTracks } from './render/tyreTracks';
+import { BreakableWalls } from './world/breakableWalls';
 import { CAMERA_PRESETS, type CameraPresetName } from './render/cameraPresets';
 import { loadRapier, type Rapier } from './vehicle/rapier';
 import { VanPhysics } from './vehicle/van';
@@ -31,7 +34,7 @@ export type AppOptions = {
   isMobile: boolean;
 };
 
-export type AppEvent = GameEvent | { type: 'hit'; strength: number } | { type: 'recovered'; auto: boolean } | { type: 'targetChanged' };
+export type AppEvent = GameEvent | { type: 'hit'; strength: number } | { type: 'recovered'; auto: boolean; reason: 'stuck' | 'fall' } | { type: 'parapetBroken' } | { type: 'targetChanged' };
 
 /** What the HUD needs each frame. */
 export type HudSnapshot = {
@@ -43,11 +46,15 @@ export type HudSnapshot = {
   parcelsTotal: number;
   score: number;
   handover: number;
+  /** In a parcel's ring but still rolling too fast to hand over. */
+  rollingInRing: boolean;
   target: { id: string; type: Parcel['type']; address: string; dist: number; x: number; y: number; onScreen: boolean; angle: number } | null;
   debug: { fps: number; drawCalls: number; triangles: number; tier: string; scale: number; backend: Backend };
 };
 
 const FIXED_DT = 1 / 60;
+/** A drop bigger than this (m) since the wheels last touched counts as a fall off the bridge or a cliff. */
+const FALL_HEIGHT = 12;
 
 export class App {
   readonly scene = new THREE.Scene();
@@ -63,6 +70,13 @@ export class App {
 
   private readonly vanMesh = new VanMesh();
   private readonly zone = new DeliveryZoneView();
+  private readonly tracks = new TyreTracks();
+  private readonly rails: BreakableWalls;
+  /** Height of the ground under the van when it last had wheels down (detects a big fall). */
+  private groundY = 0;
+  private landedFor = 0;
+  /** Last place the van was on a street with its wheels down: where a fall puts it back. */
+  private lastOnRoad: { x: number; y: number; z: number; heading: number } | null = null;
   private readonly chase: ChaseCamera;
   private readonly recovery = new RecoveryWatch();
   private snow: Snow;
@@ -93,7 +107,7 @@ export class App {
 
     const s = this.world.layout.start;
     this.van = new VanPhysics(R, physics, s.x, s.z, s.heading);
-    this.scene.add(this.vanMesh.group, this.vanMesh.shadow, this.zone.group, this.zone.others);
+    this.scene.add(this.vanMesh.group, this.vanMesh.shadow, this.zone.group, this.zone.others, this.tracks.mesh);
 
     // Default target = next stop on a planned route by driving distance, not as the crow flies (Grund is below the Corniche).
     const nav = new NavGraph();
@@ -108,6 +122,8 @@ export class App {
     });
     this.van.loadKg = this.game.loadKg;
     this.chase = new ChaseCamera(this.camera, R, physics);
+    this.rails = new BreakableWalls(R, physics);
+    this.scene.add(this.rails.group);
 
     this.snow = new Snow(this.quality.settings.snowCount);
     this.scene.add(this.snow.mesh);
@@ -159,6 +175,9 @@ export class App {
     this.van.teleport(s.x, s.z, s.heading);
     this.game.reset(seed);
     this.van.loadKg = this.game.loadKg;
+    this.rails.reset();
+    this.groundY = this.van.body.translation().y;
+    this.lastOnRoad = null;
     this.chase.reset();
     this.recovery.reset();
   }
@@ -169,18 +188,24 @@ export class App {
     const ground = n && n.dist < n.seg.road.halfWidth + 1 ? n.y : terrainHeight(x, z);
     this.van.teleport(x, z, heading, ground);
     for (let i = 0; i < 20; i++) this.stepPhysics(FIXED_DT, true);
+    this.groundY = this.van.body.translation().y;
+    this.landedFor = 0;
+    this.lastOnRoad = null;
     this.chase.reset();
     this.recovery.reset();
   }
 
   /** Put a stuck or overturned van back on the nearest road, upright, facing its way. */
-  recover(auto = false): void {
-    const p = this.van.body.translation();
-    const r = recoveryPoint(p.x, p.y, p.z, this.van.heading);
+  recover(auto = false, reason: 'stuck' | 'fall' = 'stuck'): void {
+    // After a fall, back up to the street it left (no jumping down the cliff as a shortcut to Grund).
+    const from = reason === 'fall' && this.lastOnRoad ? this.lastOnRoad : { ...this.van.body.translation(), heading: this.van.heading };
+    const r = recoveryPoint(from.x, from.y, from.z, from.heading);
     this.van.teleport(r.x, r.z, r.heading, r.y);
     this.chase.reset();
     this.recovery.reset();
-    this.emit([{ type: 'recovered', auto }]);
+    this.groundY = r.y;
+    this.landedFor = 0;
+    this.emit([{ type: 'recovered', auto, reason }]);
   }
 
   setCameraPreset(name: CameraPresetName | null): void {
@@ -216,15 +241,38 @@ export class App {
   private stepPhysics(dt: number, settleOnly: boolean): void {
     // Before the start and after 6pm the van stays put: handbrake on, no player input.
     const input = settleOnly || this.game.phase !== 'driving' ? { steer: 0, throttle: 0, brake: 0, park: this.game.phase === 'ended' } : this.input.value;
+    if (!settleOnly) {
+      const p = this.van.body.translation();
+      const v = this.van.body.linvel();
+      if (this.rails.update(dt, { x: p.x, y: p.y, z: p.z, vx: v.x, vy: v.y, vz: v.z })) this.emit([{ type: 'parapetBroken' }]);
+    }
     this.van.update(dt, input);
     this.physics.timestep = dt;
     this.physics.step();
     this.van.afterStep();
     if (settleOnly) return;
     if (this.van.impact > 3) this.emit([{ type: 'hit', strength: this.van.impact }, ...this.game.hit(this.van.impact)]);
-    if (this.game.phase === 'driving' && this.recovery.update(dt, { upY: this.van.upY, speed: this.van.speed, wheelsOnGround: this.van.wheelsOnGround() })) {
-      this.recover(true);
+    const wheels = this.van.wheelsOnGround();
+    if (this.game.phase === 'driving' && this.recovery.update(dt, { upY: this.van.upY, speed: this.van.speed, wheelsOnGround: wheels })) {
+      this.recover(true, this.groundY - this.van.body.translation().y > FALL_HEIGHT ? 'fall' : 'stuck');
       return;
+    }
+    // Over the parapet and down into the valley: a moment to take it in, then back on the bridge.
+    if (wheels > 0) {
+      const y = this.van.body.translation().y;
+      if (this.groundY - y > FALL_HEIGHT) {
+        this.landedFor += dt;
+        if (this.game.phase === 'driving' && this.landedFor > 1.6) {
+          this.recover(true, 'fall');
+          return;
+        }
+      } else {
+        this.groundY = y;
+        this.landedFor = 0;
+        const p = this.van.body.translation();
+        const n = nearestRoad(p.x, p.z);
+        if (n && n.dist < n.seg.road.halfWidth + 2.5 && Math.abs(n.y - p.y) < 2) this.lastOnRoad = { x: p.x, y: p.y, z: p.z, heading: this.van.heading };
+      }
     }
     const p = this.van.body.translation();
     const events = this.game.update(dt, { x: p.x, z: p.z, speed: this.van.speed });
@@ -247,7 +295,12 @@ export class App {
     this.select(left[(i + 1) % left.length]!.id);
   }
 
+  /** Frames drawn so far: the view fades in once the first ones are done (hides start-up hitches). */
+  private framesDrawn = 0;
+
   private frame(now: number): void {
+    // Resize inside the frame that draws: a canvas cleared by a resize is redrawn before it's shown.
+    this.applySize();
     const t = now / 1000;
     const dt = this.last < 0 ? FIXED_DT : Math.min(0.1, t - this.last);
     this.last = t;
@@ -273,15 +326,24 @@ export class App {
     }
 
     if (!this.simPaused && !this.paused) this.sceneTime += dt;
-    this.world.animateLandmarks(this.sceneTime);
+    this.world.animateLandmarks(this.sceneTime, this.game.clock.minutes);
+    const vp = this.van.body.translation();
+    this.world.markets.update(this.simPaused || this.paused ? 0 : dt, { x: vp.x, z: vp.z, speed: this.van.speed });
     this.syncVisuals(dt);
     U.time.value = t;
+    this.tracks.update(this.van.rearContacts(), t);
     this.snow.step(this.renderer, dt, this.game.clock.progress);
     this.post.render();
+    if (++this.framesDrawn === (this.opts.test ? 1 : 12)) {
+      const c = this.renderer.domElement;
+      if (this.opts.test) c.style.transition = 'none'; // screenshots never catch it half faded
+      c.classList.add('ready');
+    }
     this.publishHud();
   }
 
   private syncVisuals(dt: number): void {
+    this.rails.syncDebris();
     const p = this.van.body.translation();
     const q = this.van.body.rotation();
     this.tmpV.set(p.x, p.y, p.z);
@@ -320,10 +382,30 @@ export class App {
     rebuildPost(this.post, this.scene, this.camera, s);
   }
 
-  resize(): void {
+  private sizeDirty = true;
+  private nudge = 0;
+
+  /**
+   * Ask for the canvas to match the window. `force` re-applies it even if unchanged
+   * (recovers a blank canvas after an iOS resume). The size is applied in `frame()`,
+   * right before drawing: changing it clears the canvas, and doing that outside the
+   * frame let the browser show the cleared canvas for a frame (a flicker on rotate).
+   */
+  resize(force = false): void {
+    this.sizeDirty = true;
+    if (force) this.nudge = 2;
+  }
+
+  private applySize(): void {
+    if (!this.sizeDirty && this.nudge === 0) return;
     const w = window.innerWidth;
     const h = window.innerHeight;
-    this.renderer.setSize(w, h, false);
+    // Nudge: a real size change for one frame, then back. Setting the same size does nothing,
+    // and a real change is what brings a blank iOS canvas back.
+    const nudging = this.nudge === 2;
+    if (this.nudge > 0) this.nudge--;
+    this.sizeDirty = this.nudge > 0;
+    this.renderer.setSize(w, nudging ? Math.max(1, h - 2) : h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
@@ -367,6 +449,10 @@ export class App {
       parcelsTotal: g.parcels.length,
       score: g.score,
       handover: g.handover.progress,
+      rollingInRing:
+        g.phase === 'driving' &&
+        Math.abs(this.van.speed) >= STOP_SPEED &&
+        g.remaining.some((p) => isInZone(p.stop.zone, this.van.body.translation().x, this.van.body.translation().z)),
       target: t,
       debug: {
         fps: Math.round(this.fps),

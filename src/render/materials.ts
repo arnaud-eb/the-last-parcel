@@ -12,6 +12,7 @@ import {
   abs,
   attribute,
   cameraPosition,
+  cameraViewMatrix,
   clamp,
   dot,
   exp,
@@ -38,6 +39,7 @@ import {
   uv,
   vec2,
   vec3,
+  vec4,
   vertexColor,
 } from 'three/tsl';
 
@@ -67,6 +69,10 @@ export const U = {
 
 export const LAMP_COLOR = vec3(1.0, 0.6, 0.28);
 export const SNOW_ALBEDO = vec3(0.74, 0.8, 0.92);
+/** Sky light given back to steep snow/rock faces (see snowMaterial). */
+const SKY_FILL = 0.6;
+/** How far snow's shading normal bends toward straight up (0 = faceted, 1 = flat). */
+const SNOW_SOFTEN = 0.55;
 
 /** Warm diffuse + specular from the nearest lamps. Returns radiance to add as emissive. */
 export const lampLight = Fn(([P, Nrm, albedo, specAmount, shininess]: N[]) => {
@@ -273,10 +279,43 @@ export function snowMaterial(): THREE.MeshStandardNodeMaterial {
   const glint = step(0.9985, hash(cell.x.add(cell.y.mul(131.0)).add(cell.z.mul(7919.0))));
   m.colorNode = albedo;
   m.roughnessNode = float(0.82);
+  // Snow scatters light: shade it with a normal bent toward the sky, so a steep bank that faces
+  // away from the moon stays a softer blue instead of showing as a dark facet (the smudge on the
+  // Grund switchbacks). Steep faces also get back some of the sky light they lose.
+  const soft = normalize(mix(normalWorld as N, vec3(0, 1, 0), SNOW_SOFTEN));
+  m.normalNode = cameraViewMatrix.mul(vec4(soft, 0)).xyz;
+  const steep = float(1).sub((normalWorld as N).y.clamp(0, 1));
+  const skyFill = albedo.mul(vec3(0.31, 0.48, 0.77)).mul(steep.mul(SKY_FILL));
   m.emissiveNode = lampLight(P, normalWorld, albedo, float(0.08), float(10))
-    .add(vec3(0.7, 0.8, 1.0).mul(glint.mul(0.6)));
+    .add(vec3(0.7, 0.8, 1.0).mul(glint.mul(0.6)))
+    .add(skyFill);
   return m;
 }
+
+/**
+ * Lamp reflections on a wet street: each lamp's mirror image smears into a long
+ * streak running toward the camera (tight sideways, loose along the view), like
+ * lights on a rainy road at night. Returns radiance to add.
+ */
+const wetStreaks = Fn(([P, wet, rough]: N[]) => {
+  const acc = float(0).toVar();
+  const toC = cameraPosition.sub(P);
+  const cxz = normalize(toC.xz);
+  const elevC = toC.y.div(length(toC.xz).max(0.01));
+  Loop(U.lampCount, ({ i }: N) => {
+    const l = U.lamps.element(i) as N;
+    const toL = l.xyz.sub(P);
+    const lxz = normalize(toL.xz);
+    // The lamp must be on the far side of the point, in line with the camera...
+    const side = smoothstep(0.9975, 0.99985, dot(lxz, cxz.negate()));
+    // ...and at the mirror elevation; tolerance stretches the streak toward the viewer.
+    const elevL = toL.y.div(length(toL.xz).max(0.01));
+    const along = exp(abs(elevL.sub(elevC)).mul(-1.6));
+    const att = l.w.div(dot(toL, toL).mul(0.012).add(1));
+    acc.addAssign(side.mul(along).mul(att));
+  });
+  return LAMP_COLOR.mul(acc.mul(wet).mul(rough).mul(0.7));
+});
 
 /**
  * Wet cobblestones with slushy snow toward the curbs.
@@ -319,16 +358,41 @@ export function cobbleMaterial(): THREE.MeshStandardNodeMaterial {
 
   m.colorNode = albedo;
   m.roughnessNode = mix(float(0.85), float(0.22), wet);
+  // Stones break the streaks up into glints; the gaps between them stay darker.
+  const broken = stone.mul(0.6).add(0.4).mul(hs.mul(0.5).add(0.75));
   m.emissiveNode = lampLight(P, Nw, albedo, wet.mul(2.2).add(0.05), float(70))
-    .add(U.horizon.mul(fres.mul(wet).mul(0.5)));
+    .add(U.horizon.mul(fres.mul(wet).mul(0.5)))
+    .add(wetStreaks(P, wet, broken));
   return m;
 }
 
-/** Height fog: thicker low down, density rises toward 6pm. */
+/** 0 on the plateau, 1 well down in the Pétrusse and Alzette valleys (by fragment height). */
+const valleyDepth = Fn(() => smoothstep(-5, -26, positionWorld.y));
+
+/**
+ * Height fog: thicker low down, density rises toward 6pm. Down in the valleys
+ * an extra layer of mist drifts in slow patches, so Grund and the Pétrusse sit
+ * in a milky band seen from the bridge and the Corniche.
+ */
 export const fogFactor = Fn(() => {
   const d = length(positionWorld.sub(cameraPosition));
   const heightAtten = exp(positionWorld.y.max(0).mul(-0.035)).mul(0.6).add(0.4);
-  return float(1).sub(exp(d.mul(U.fogDensity).mul(heightAtten).negate())).min(0.97);
+  const base = float(1).sub(exp(d.mul(U.fogDensity).mul(heightAtten).negate()));
+  // Patches vary across the ground only (no height term), so the mist never shows horizontal bands on a cliff.
+  const patches = mx_noise_float(vec3(positionWorld.x.mul(0.018).add(U.time.mul(0.012)), 0, positionWorld.z.mul(0.018))).mul(0.5).add(0.5);
+  // Less of it when the camera is down in the valley too, so Grund stays drivable.
+  const inValley = smoothstep(-8, -24, cameraPosition.y).mul(0.45);
+  const mist = float(1).sub(exp(d.mul(0.012).mul(valleyDepth()).mul(patches.mul(0.9).add(0.4)).mul(float(1).sub(inValley)).negate()));
+  // Nearby: never fully fogged. Far away (the opposite valley rim, the map edge): fully, so distant
+  // dark hills melt into the sky instead of showing as a dark band on the horizon.
+  const fogged = float(1).sub(float(1).sub(base).mul(float(1).sub(mist))).min(0.97);
+  return fogged.max(smoothstep(110, 230, d));
+});
+
+/** Fog colour: the horizon, paler and faintly warm (lamp light scattered) in the valley mist. */
+export const fogColor = Fn(() => {
+  const mistCol = U.horizon.mul(1.55).add(vec3(0.035, 0.028, 0.02));
+  return mix(U.horizon, mistCol, valleyDepth().mul(0.85));
 });
 
 /** Plain vertex-coloured lit material for props (lamp posts, van trim, tree). */

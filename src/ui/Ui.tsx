@@ -6,7 +6,9 @@ import { Minimap } from './Minimap';
 import { ParcelTray } from './ParcelTray';
 import { ParcelIcon } from './ParcelIcon';
 import { Rules } from './Rules';
+import { canFullscreen, enterFullscreen, isFullscreen, isIOS, isStandalone, toggleFullscreen } from './device';
 import { Tally } from './Tally';
+import { ControlsHint } from './ControlsHint';
 
 const RULES_SEEN = 'tlp.rulesSeen';
 const rulesSeen = () => {
@@ -20,7 +22,6 @@ const rulesSeen = () => {
 type Toast = { id: number; from?: string; text: string };
 
 const THANKS = [
-  'Merci villmols!', // Luxembourgish
   'Merci beaucoup !', // French
   'Vielen Dank!', // German
   'Muito obrigado!', // Portuguese
@@ -53,7 +54,40 @@ function Ui({ app, debug }: { app: App; debug: boolean }) {
     setRules(null);
   };
   // First shift on this device: the rules come before the clock starts.
-  const startShift = () => (rulesSeen() ? app.start() : openRules('start'));
+  const startShift = () => {
+    // Inside the tap: browsers only allow full screen from a user gesture.
+    if (!app.opts.test) void enterFullscreen();
+    if (rulesSeen()) app.start();
+    else openRules('start');
+  };
+  const [fs, setFs] = useState(isFullscreen());
+  const [tipHidden, setTipHidden] = useState(() => {
+    try {
+      return localStorage.getItem('tlp.iosTipHidden') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const hideTip = () => {
+    setTipHidden(true);
+    try {
+      localStorage.setItem('tlp.iosTipHidden', '1');
+    } catch {
+      /* private mode */
+    }
+  };
+  useEffect(() => {
+    const onFs = () => setFs(isFullscreen());
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === 'KeyF' && !e.repeat) void toggleFullscreen();
+    };
+    document.addEventListener('fullscreenchange', onFs);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFs);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, []);
   const markerRef = useRef<HTMLDivElement>(null);
   const last = useRef('');
   const nextId = useRef(1);
@@ -88,14 +122,16 @@ function Ui({ app, debug }: { app: App; debug: boolean }) {
     const offEv = app.on((e: AppEvent) => {
       if (e.type === 'started') {
         const n = app.game.parcels.length;
-        toast(`Moien! ${n} parcel${n === 1 ? '' : 's'} left. Last run before Christmas Eve dinner. Merci and good luck.`, 'Dispatch', 4500);
+        toast(`${n} parcel${n === 1 ? '' : 's'} to go. Last run before Christmas Eve dinner. Good luck!`, 'Dispatch', 4500);
       } else if (e.type === 'delivered') {
         navigator.vibrate?.(60);
         toast(deliveredText(e.parcel), e.parcel.stop.address);
       } else if (e.type === 'damaged') {
         toast(e.fragile ? `Ouch! Something fragile rattled.  −${e.penalty}` : `Ouch!  −${e.penalty}`, undefined, 1800);
       } else if (e.type === 'recovered') {
-        toast(e.auto ? 'Back on the road. Careful on the ice!' : 'Back on the road.', undefined, 2200);
+        toast(e.reason === 'fall' ? 'What a jump! Back on the road.' : e.auto ? 'Back on the road. Careful on the ice!' : 'Back on the road.', undefined, 2400);
+      } else if (e.type === 'parapetBroken') {
+        navigator.vibrate?.([40, 30, 90]);
       } else if (e.type === 'hit') {
         navigator.vibrate?.(Math.min(80, 20 + e.strength * 6));
       }
@@ -112,10 +148,17 @@ function Ui({ app, debug }: { app: App; debug: boolean }) {
   return (
     <>
       <div class="hud-top">
+        <div class="hud-left">
         <div class={`panel clock${late ? ' late' : ''}`}>
           <div class="time" data-testid="clock">{hud.clock}</div>
           <div class="left">{formatLeft(hud.minutesLeft)} to the 6pm cutoff</div>
           <div class="bar"><i style={{ width: `${(1 - hud.progress) * 100}%` }} /></div>
+        </div>
+          {canFullscreen() && (
+            <button class="panel reset fs" data-testid="fullscreen" aria-label={fs ? 'Leave full screen' : 'Full screen'} title="Full screen (F)" onClick={() => void toggleFullscreen()}>
+              {fs ? '⤡' : '⤢'}
+            </button>
+          )}
         </div>
         <div class="stats">
           <button class={`panel stat tray-toggle${trayOpen ? ' open' : ''}`} data-testid="tray-toggle" aria-label="Choose the next stop" onClick={() => setTrayOpen(!trayOpen)}>
@@ -165,16 +208,36 @@ function Ui({ app, debug }: { app: App; debug: boolean }) {
       </div>
 
       <TouchControls app={app} />
-      {hud.phase === 'driving' && <div class="panel keys-hint">↑ or W: go · ↓ or S: brake, then reverse · ← → or A D: steer · Tab: change stop · R: back on the road</div>}
+      {hud.phase === 'driving' && <ControlsHint />}
+      {hud.rollingInRing && hud.handover < 0.02 && (
+        <div class="prompt" data-testid="stop-prompt">
+          <span class="kb-only"><kbd class="kc">↓</kbd></span>
+          <span>Stop here to deliver</span>
+        </div>
+      )}
 
       {hud.phase === 'ready' && !app.opts.test && !rules && (
         <div class="overlay">
           <div class="panel card">
             <p>December 24 · 4:00pm · Luxembourg</p>
             <h1>The Last Parcel</h1>
-            <p>The last Kuerier van of the year. Every present must arrive before Christmas Eve dinner at 6pm.</p>
+            <p>The last courier van of the year. Every present must arrive before Christmas Eve dinner at 6pm.</p>
             <button class="btn" onClick={startShift}>Start shift</button>
             <button class="link" data-testid="how-to-play" onClick={() => openRules('resume')}>How to play</button>
+            {isIOS() && !isStandalone() && !tipHidden && (
+              <div class="ios-tip" data-testid="ios-tip">
+                <button class="close" aria-label="Hide this tip" onClick={hideTip}>×</button>
+                <b>Play full screen</b>
+                <p>On iPhone, every browser (Safari, Chrome…) keeps its address bar on screen. Add the game to your home screen and it opens full screen:</p>
+                <ol>
+                  <li>
+                    Tap the <b>Share</b> button <span class="share-icon" aria-hidden="true">⍐</span> (a square with an arrow pointing up): in Safari it's in the toolbar, in Chrome at the right of the address bar.
+                  </li>
+                  <li>Choose <b>Add to Home Screen</b>, then <b>Add</b>.</li>
+                  <li>Open <b>Last Parcel</b> from its new icon on your home screen.</li>
+                </ol>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -193,7 +256,7 @@ function Ui({ app, debug }: { app: App; debug: boolean }) {
 }
 
 function deliveredText(p: Parcel): string {
-  const thanks = p.type === 'grandma' ? 'Merci, mäi Schatz! Oma is so happy.' : THANKS[Math.floor(Math.random() * THANKS.length)];
+  const thanks = p.type === 'grandma' ? 'Thank you, dear! Grandma is so happy.' : THANKS[Math.floor(Math.random() * THANKS.length)];
   let pts = parcelValue(p);
   if (p.type === 'grandma') pts += PARCEL_RULES.grandmaBonus;
   if (p.type === 'express' && (p.deliveredAt ?? 999) < PARCEL_RULES.expressBy) pts += PARCEL_RULES.expressBonus;
@@ -211,7 +274,13 @@ function formatLeft(min: number): string {
 function RotateHint() {
   return (
     <div class="rotate">
-      <div><span class="phone">📱</span>Turn your phone sideways to drive</div>
+      <div>
+        <svg class="phone" width="44" height="76" viewBox="0 0 44 76" aria-hidden="true">
+          <rect x="2" y="2" width="40" height="72" rx="8" fill="none" stroke="currentColor" stroke-width="3.5" />
+          <rect x="16" y="64" width="12" height="3" rx="1.5" fill="currentColor" />
+        </svg>
+        Turn your phone sideways to drive
+      </div>
     </div>
   );
 }

@@ -2,9 +2,10 @@ import type { Rapier } from '../vehicle/rapier';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { Layout } from './layout';
 import { landmarkColliders } from './landmarkBlocks';
+import { STALL, STALLS } from './market';
 import { TERRAIN, parapetSegments } from './parapets';
 import { terrainHeight } from './terrain';
-import { ROADS, VALLEYS } from './town';
+import { ROADS } from './town';
 
 /** Collision group for static scenery (camera rays only hit these). */
 export const GROUP_STATIC = 0x0001;
@@ -47,14 +48,7 @@ export function buildColliders(R: Rapier, world: RAPIER.World, layout: Layout): 
     const len = Math.hypot(bx - ax, bz - az);
     const rot = Math.atan2(bx - ax, bz - az);
     add(R.ColliderDesc.cuboid(r.halfWidth + 0.7, 0.7, len / 2 + 2).setTranslation((ax + bx) / 2, ay - 0.7, (az + bz) / 2).setRotation(yawQuat(rot)));
-    // Parapets only over the valley itself, rim to rim, so the junctions at both ends stay open.
-    const { zNorth, zSouth } = VALLEYS.petrusse;
-    const pz = (zNorth + zSouth) / 2;
-    const plen = zSouth - zNorth + 4;
-    for (const s of [-1, 1]) {
-      const ox = Math.cos(rot) * s * (r.halfWidth + 0.5);
-      add(R.ColliderDesc.cuboid(0.2, 0.6, plen / 2).setTranslation((ax + bx) / 2 + ox, ay + 0.5, pz).setRotation(yawQuat(rot)));
-    }
+    // The parapets are breakable and own their colliders (BreakableWalls).
   }
 
   for (const w of parapetSegments()) {
@@ -68,18 +62,11 @@ export function buildColliders(R: Rapier, world: RAPIER.World, layout: Layout): 
     add(R.ColliderDesc.cuboid(b.width / 2, b.height / 2, b.depth / 2).setTranslation(b.x, b.y + b.height / 2, b.z).setRotation(yawQuat(b.rot)));
   }
   for (const l of layout.lamps) add(R.ColliderDesc.cylinder(2.2, 0.14).setTranslation(l.x, l.y + 2.2, l.z));
+  for (const st of STALLS) add(R.ColliderDesc.cuboid(st.width / 2, STALL.ridge / 2, st.depth / 2).setTranslation(st.x, st.y + STALL.ridge / 2, st.z).setRotation(yawQuat(st.rot)));
   for (const c of landmarkColliders()) add(R.ColliderDesc.cylinder(c.height / 2, c.radius).setTranslation(c.x, c.y + c.height / 2, c.z));
 
-  // Invisible walls along cliff rims, with gaps where streets go over or down them.
-  const wall = (x: number, z: number, hx: number, hz: number, y = 0) => add(R.ColliderDesc.cuboid(hx, 3, hz).setTranslation(x, y + 2, z));
-  const p = VALLEYS.petrusse;
-  for (const zr of [p.zNorth - 1, p.zSouth + 1]) {
-    wall((-220 - 6) / 2, zr, (220 - 6) / 2, 0.5); // west of the bridge
-    wall((6 + 236) / 2, zr, (236 - 6) / 2, 0.5); // east of the bridge
-  }
-  const a = VALLEYS.alzette;
-  // Beyond the Corniche parapet, north of where the switchbacks leave the rim.
-  wall(a.xRim + 3, (-260 - 30) / 2, 0.5, (260 - 30) / 2);
+  // No invisible walls at the cliff rims: where there's no parapet you can drive off, and the
+  // app puts the van back where it went over (see App.recover 'fall').
 
   // Outer bounds.
   const { x0, x1, z0, z1 } = TERRAIN;

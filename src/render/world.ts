@@ -8,6 +8,8 @@ import { buildLandmarkExtras } from '../world/landmarks';
 import { lm } from '../world/landmarkBlocks';
 import { MAX_LAMPS, U } from './materials';
 import { setupSky } from './sky';
+import { buildMarkets, type MarketView } from '../world/marketView';
+import { buildCasemates } from '../world/casemates';
 
 const LAMP_INTENSITY = 5.0;
 
@@ -21,7 +23,9 @@ export class WorldView {
   private readonly cullable: { obj: THREE.Object3D; center: THREE.Vector3; radius: number }[] = [];
 
   /** Moving set pieces (the Ferris wheel), driven by scene time in seconds. */
-  readonly animateLandmarks: (time: number) => void;
+  readonly animateLandmarks: (time: number, gameMinutes: number) => void;
+  /** Christmas markets: stalls, steam and the crowd (which steps out of the van's way). */
+  readonly markets: MarketView;
 
   constructor(readonly scene: THREE.Scene) {
     this.layout = buildLayout();
@@ -29,15 +33,18 @@ export class WorldView {
     scene.add(buildBuildings(this.layout.buildings));
     scene.add(buildRelief(this.layout.buildings));
     const landmarks = buildLandmarkExtras();
-    this.animateLandmarks = landmarks.userData.update as (time: number) => void;
+    this.animateLandmarks = landmarks.userData.update as (time: number, gameMinutes: number) => void;
     scene.add(landmarks);
     scene.add(buildLamps(this.layout.lamps));
     scene.add(buildLights(this.layout.strings, lm('tree')));
+    scene.add(buildCasemates());
+    this.markets = buildMarkets();
+    scene.add(this.markets.group);
     this.sky = setupSky(scene);
     scene.updateMatrixWorld(true);
     scene.traverse((o) => {
       const mesh = o as THREE.Mesh;
-      if (!mesh.isMesh || isInside(o, landmarks)) return;
+      if (!mesh.isMesh || isInside(o, landmarks) || isInside(o, this.markets.group)) return;
       const geo = mesh.geometry;
       if (!geo.boundingSphere) geo.computeBoundingSphere();
       const sphere = (mesh as THREE.InstancedMesh).isInstancedMesh ? (mesh as THREE.InstancedMesh).boundingSphere : geo.boundingSphere;
@@ -59,11 +66,17 @@ export class WorldView {
     this.order.sort((a, b) => d(a) - d(b));
     const n = Math.min(lampLights, MAX_LAMPS, this.order.length);
     const arr = U.lamps.array as THREE.Vector4[];
+    // Fade lamps in by distance rather than switching them on when they join the nearest-n set:
+    // the farthest lit lamp sits at the edge of the fade, so nothing pops.
+    const edge = n < this.order.length ? Math.sqrt(d(this.order[n]!)) : Infinity;
+    const fadeFrom = edge * 0.6;
     for (let k = 0; k < MAX_LAMPS; k++) {
       const v = arr[k]!;
       if (k < n) {
         const p = this.lanterns[this.order[k]!]!;
-        v.set(p.x, p.y, p.z, LAMP_INTENSITY);
+        const dist = Math.sqrt(d(this.order[k]!));
+        const t = Math.min(1, Math.max(0, (edge - dist) / Math.max(1e-3, edge - fadeFrom)));
+        v.set(p.x, p.y, p.z, LAMP_INTENSITY * t * t * (3 - 2 * t));
       } else {
         v.set(0, -1000, 0, 0);
       }
